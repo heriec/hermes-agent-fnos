@@ -1,6 +1,6 @@
 #!/bin/bash
-# Hermes Web 壳 —— 启停官方 gateway（网页控制台由 gateway 自己的 Webapp 提供），
-# 不包含任何自有面板。start / stop / status，符合 fnOS fpk 生命周期约定。
+# Hermes 应用生命周期（fnOS fpk 约定）：启停官方 gateway。
+# 网页界面由 gateway 自带的 Webapp 托管，不另有前端进程。
 
 D=$(cd "$(dirname "$0")" && pwd)
 LIB="$D/../scripts/lib.sh"
@@ -10,7 +10,7 @@ LOG_TAG=main
 
 export HOME="$DATA_DIR"
 export HERMES_HOME="$DATA_DIR"
-export PATH="${GIT_BIN_PREFIX}$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="${GIT_BIN_DIR:+$GIT_BIN_DIR:}$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
 export PYTHONUNBUFFERED=1
 
 start_gateway() {
@@ -24,26 +24,22 @@ start_gateway() {
     echo $! > "$GATEWAY_PID"
 }
 
-# 网页控制台 = gateway 自带的 Webapp（官方新方案）。旧 `hermes dashboard` 已弃用，
-# 且同一端口只能有一个属主：gateway 先绑 WEB_PORT，dashboard 再起只会抢端口失败。
-# 这里改成等 gateway 把网页托管起来，不再另起进程。
-wait_web() {
-    local i
-    for i in $(seq 1 60); do
-        if curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:${WEB_PORT}/"; then
-            return 0
-        fi
-        sleep 1
-    done
-    return 1
-}
-
 start_watchdog() {
     if pid_alive "$WATCHDOG_PID" && own_pid "$(read_pid "$WATCHDOG_PID")"; then
         return 0
     fi
     setsid nohup "$APP_DIR/scripts/watchdog.sh" >> "$VAR_DIR/watchdog.log" 2>&1 &
     echo $! > "$WATCHDOG_PID"
+}
+
+# 网关起来后它同时监听 WEB_PORT（网页）与消息渠道
+wait_web() {
+    local i
+    for i in $(seq 1 60); do
+        curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:${WEB_PORT}/" && return 0
+        sleep 1
+    done
+    return 1
 }
 
 do_start() {
@@ -55,9 +51,9 @@ do_start() {
     start_watchdog
 
     if wait_web; then
-        log "started: webapp http://${HERMES_WEB_HOST:-0.0.0.0}:${WEB_PORT}/ gateway pid=$(read_pid "$GATEWAY_PID")"
+        log "started: web http://<nas>:${WEB_PORT}/ gateway pid=$(read_pid "$GATEWAY_PID")"
     else
-        log "WARNING: web UI not answering on :${WEB_PORT} after 60s（见 $VAR_DIR/gateway.log）"
+        log "WARNING: web not answering on :${WEB_PORT} after 60s（见 $VAR_DIR/gateway.log）"
     fi
     return 0
 }
@@ -71,12 +67,10 @@ do_stop() {
 do_status() {
     # 端口应答即视为在跑；pid 文件可能因 Hermes 自身重启而过期
     curl -sf -o /dev/null --max-time 3 "http://127.0.0.1:${WEB_PORT}/" || return 3
-    # 没有 ss 就只认端口应答（有 ss 时再核对端口属主是不是我们）
     if command -v ss >/dev/null 2>&1; then
         local lp
         lp=$(ss -tlnp 2>/dev/null | grep ":${WEB_PORT} " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
         [ -n "$lp" ] && own_pid "$lp" || return 3     # 端口被别的程序占着 → 不算我们活着
-        # 端口属主应就是这个 gateway（webapp 由它托管）
         [ "$lp" = "$(read_pid "$GATEWAY_PID")" ] || echo "$lp" > "$GATEWAY_PID"
     fi
     return 0

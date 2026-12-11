@@ -31,8 +31,8 @@ PKG_MARK="$PKG_VER-${PKG_COMMIT:0:8}"
 log "mode=$MODE version=$HERMES_VERSION"
 log "APP_DIR=$APP_DIR HOME_DIR=$HOME_DIR DATA_DIR=$DATA_DIR"
 
-# ---------------------------------------------------------------- 旧版 dashboard 残留（<=0.7.17）
-# 旧版网页由独立 `hermes dashboard` 进程托管；它占着 9219，新版网关的 Webapp 就绑不上。
+# ---------------------------------------------------------------- 结束旧版网页进程
+# 旧版用独立的 `hermes dashboard` 进程托管网页，它占着 9219，网关的 Webapp 就绑不上。
 # 只清命令行含本 home / 本包目录的进程，同机其它 Hermes 不动。
 if [ "$MODE" = "upgrade" ]; then
     for pid in $(pgrep -f "hermes_cli.main dashboard" 2>/dev/null || true); do
@@ -95,16 +95,13 @@ elif [ ! -f "$SRC_DIR/pyproject.toml" ] || [ "$(cat "$MARK" 2>/dev/null)" != "$P
 else
     log "source up to date (pkg=$PKG_MARK): $SRC_DIR"
 fi
-[ -f "$SRC_DIR/hermes_cli/web_dist/index.html" ] || log "WARNING: 包内 web_dist 缺失（旧 dashboard 前端，已弃用可忽略）"
-
-# Webapp 渲染器（现在的网页界面）随包预构建。若源码因「网页更新过」被保留（旧版 src 里没有
-# apps/desktop/dist-webapp），从包里补一份，否则网关会报 Webapp unavailable、9219 没界面。
-WEBAPP_DIST="$SRC_DIR/apps/desktop/dist-webapp"
+# Webapp 渲染器（网页界面）随包预构建。源码若因「网页更新过」被保留、且旧 src 里没有
+# apps/desktop/dist-webapp，就从包里补一份，否则网关报 Webapp unavailable、9219 没界面。
 if [ ! -f "$WEBAPP_DIST/index.html" ] && [ -f "$APP_DIR/src/apps/desktop/dist-webapp/index.html" ]; then
     log "补 Webapp 渲染器: $APP_DIR/src/apps/desktop/dist-webapp -> $WEBAPP_DIST"
     mkdir -p "$(dirname "$WEBAPP_DIST")"
     cp -a --reflink=auto "$APP_DIR/src/apps/desktop/dist-webapp" "$WEBAPP_DIST" 2>>"$LOG_FILE" \
-        || log "WARNING: Webapp 渲染器复制失败（网页可能打不开，可跑 hermes webapp --build-only 重建）"
+        || log "WARNING: Webapp 渲染器复制失败（可跑 hermes webapp --build-only 重建）"
 fi
 
 # 真实落盘源码的 commit（用户网页更新过时比包内 commit 新）

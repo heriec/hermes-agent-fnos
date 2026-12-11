@@ -17,13 +17,11 @@ HOME_DIR=${TRIM_PKGHOME:-$APP_ROOT/home}
 VAR_DIR=${TRIM_PKGVAR:-$APP_ROOT/var}
 
 DATA_DIR="$HOME_DIR/data"
-# 代码只有一份，由 git 管（update = fetch + reset --hard）。
-# 源码从包复制到持久目录：target 会被升级整包替换，运行期的写入也不该落在包目录。
-SRC_DIR="$HOME_DIR/src"
-DIST_MARK="$DATA_DIR/.dist_commit"   # dist 对应的源码 commit（hermes update 后据此触发重建）
-# 两个解释器，职责分开：
-#   BOOT_PY  包里那份 —— 只在装包时把 PM 跑起来（点火用，装完不再参与）
-#   PY_BIN   PM 那份 —— 运行服务、重建前端都用它（依赖库就是它编的，版本天然对齐）
+SRC_DIR="$HOME_DIR/src"                                   # 内核源码，target 会被升级替换故放 PKGHOME
+DIST_MARK="$DATA_DIR/.dist_commit"                        # dist 对应的源码 commit
+WEBAPP_DIST="$SRC_DIR/apps/desktop/dist-webapp"           # 网页界面（网关自带的 Webapp 渲染器）
+
+# 两个解释器：BOOT_PY 只用来点火 PM，PY_BIN 是运行服务/重建前端的那份
 BOOT_PY="$HOME_DIR/python/bin/python3"
 resolve_py() {
     local c
@@ -33,15 +31,9 @@ resolve_py() {
     return 1
 }
 PY_BIN=$(resolve_py || true)
-# 网页控制台由 gateway 自带（Webapp）；官方已弃用 `hermes dashboard`，
-# bin/hermes-fpk 会把这种调用吃掉、其余原样转交（包重打包后可直接指回 bin/hermes）。
-if [ -x "$HOME_DIR/bin/hermes-fpk" ]; then
-    HERMES_BIN="$HOME_DIR/bin/hermes-fpk"
-else
-    HERMES_BIN="$HOME_DIR/bin/hermes"
-fi
-# fnOS 自带 /usr/bin/git 是 2.39.5；git 应用包给的是 2.56.1，存在就排到 PATH 最前，
-# 否则 gateway 内的 git 操作（hermes update / 源码拉取）一直用系统旧版。
+HERMES_BIN="$HOME_DIR/bin/hermes"
+
+# fnOS 自带 git 2.39.5 版本偏旧；git 应用包的 2.56.1 存在就排到 PATH 最前（结尾带冒号，直接拼 PATH）
 GIT_BIN_PREFIX=""
 [ -x /var/apps/git/target/bin/git ] && GIT_BIN_PREFIX="/var/apps/git/target/bin:"
 
@@ -49,8 +41,7 @@ GIT_BIN_PREFIX=""
 WEB_PORT=${HERMES_WEB_PORT:-$(cat "$APP_DIR/config/web_port" 2>/dev/null || echo 9219)}
 LOG_FILE="$VAR_DIR/info.log"
 
-# fnOS 的 git 来自 git fpk，它的 helper 目录有时指向不存在的路径，
-# 于是 git 认不出 remote-https（网页更新就失败）。按"能不能找到 git-remote-https"实测决定。
+# fnOS 的 git helper 目录有时指向不存在的路径，git 就认不出 remote-https（网页更新失败）
 if command -v git >/dev/null 2>&1; then
     ge=$(git --exec-path 2>/dev/null)
     if [ ! -e "$ge/git-remote-https" ]; then
@@ -62,14 +53,13 @@ if command -v git >/dev/null 2>&1; then
 fi
 export NPM_CONFIG_REGISTRY="${NPM_CONFIG_REGISTRY:-https://registry.npmmirror.com}"
 
-# 包里带预构建终端（没有 node_modules）；node 由 PM 提供，不绑 fnOS 的 nodejs。
+# 包里带预构建的 TUI（没有 node_modules），Webapp 的终端复用它，避免在设备上现编
 configure_bundled_tui() {
     local tui_dir="$SRC_DIR/ui-tui"
     [ -f "$tui_dir/dist/entry.js" ] || return 0    # 首次安装时 src 还没铺，静默跳过
     export HERMES_TUI_DIR="${HERMES_TUI_DIR:-$tui_dir}"
 }
 
-DASHBOARD_PID="$VAR_DIR/dashboard.pid"
 GATEWAY_PID="$VAR_DIR/gateway.pid"
 WATCHDOG_PID="$VAR_DIR/watchdog.pid"
 
@@ -125,8 +115,7 @@ stop_pid_file() {
     rm -f "$f"
 }
 
-# 只清理本安装目录下的进程，绝不误伤同机其它 Hermes。
-# 进程命令行带的是源码路径或包内解释器路径，按这两种特征匹配。
+# 只清理本安装目录下的进程，绝不误伤同机其它 Hermes
 kill_own_processes() {
     local pat
     for pat in "$DATA_DIR/tools/python" "$HOME_DIR/src" "$HOME_DIR/bin/hermes" \
@@ -143,7 +132,6 @@ kill_own_processes() {
 # 停掉整套服务（看门狗先停，否则它会把 gateway 拉回来）
 stop_all() {
     stop_pid_file "$WATCHDOG_PID"
-    stop_pid_file "$DASHBOARD_PID"
     stop_pid_file "$GATEWAY_PID"
     kill_own_processes
 }
@@ -152,5 +140,4 @@ have_src() {
     [ -f "$SRC_DIR/pyproject.toml" ]
 }
 
-# dashboard 进程需要 HERMES_TUI_DIR，否则会尝试重建 TUI（包里没有 node_modules）
 configure_bundled_tui

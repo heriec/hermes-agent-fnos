@@ -72,17 +72,15 @@ if [ "$DO_WEB" = 1 ]; then
     echo ">>> build ui-tui"
     ( cd "$SRC/ui-tui" && npm ci --no-audit --no-fund && npm run build )
     [ -f "$SRC/ui-tui/dist/entry.js" ] || { echo "ui-tui dist missing"; exit 1; }
-    echo ">>> build web"
-    ( cd "$SRC/web" && npm ci --no-audit --no-fund && npm run build )
-    [ -f "$SRC/hermes_cli/web_dist/index.html" ] || { echo "web_dist missing"; exit 1; }
+    echo ">>> build webapp"
+    ( cd "$SRC" && node apps/desktop/scripts/build-webapp.mjs )
+    [ -f "$SRC/apps/desktop/dist-webapp/index.html" ] || { echo "webapp dist missing"; exit 1; }
 fi
-# 网页界面现在是网关自带的 Webapp（dist-webapp），它必须在包里，否则装完 9219 没界面。
+# 网页界面由网关自带 Webapp 托管，渲染器必须在包里，否则装完 9219 没界面
 [ -f "$SRC/apps/desktop/dist-webapp/index.html" ] || {
     echo "ERROR: 缺少 apps/desktop/dist-webapp（Webapp 渲染器），先跑 hermes webapp --build-only" >&2
     exit 1
 }
-# 旧 dashboard 前端（web_dist）已弃用，缺了只是没旧界面，不影响安装
-[ -f "$SRC/hermes_cli/web_dist/index.html" ] || echo "NOTE: 源码里没有 web_dist（旧 dashboard 前端，已弃用，忽略）" >&2
 
 [ -s "$SRC/ui-tui/dist/entry.js" ] || { echo "缺少预构建终端 ui-tui/dist/entry.js，停止打包" >&2; exit 1; }
 
