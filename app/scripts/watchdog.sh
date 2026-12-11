@@ -6,7 +6,7 @@ LOG_TAG=watchdog
 
 export HOME="$DATA_DIR"
 export HERMES_HOME="$DATA_DIR"
-export PATH="$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="${GIT_BIN_PREFIX}$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
 
 HOST=${HERMES_WEB_HOST:-0.0.0.0}
 INTERVAL=${HERMES_WATCHDOG_INTERVAL:-30}
@@ -37,35 +37,14 @@ while [ -f "$WATCHDOG_PID" ] && [ "$(read_pid "$WATCHDOG_PID")" = "$$" ]; do
             setsid nohup "$HERMES_BIN" gateway run --replace >> "$VAR_DIR/gateway.log" 2>&1 &
             echo $! > "$GATEWAY_PID"
         fi
-        # 刚拉起的 dashboard 还在启动：pid 文件 120s 内 + 进程在，就再等一轮，别杀了重开
-        if pid_alive "$DASHBOARD_PID" && own_pid "$(read_pid "$DASHBOARD_PID")" \
-           && [ $(( $(date +%s) - $(stat -c %Y "$DASHBOARD_PID" 2>/dev/null || echo 0) )) -lt 120 ]; then
-            sleep "$INTERVAL"; continue
-        fi
-        if curl -sf -o /dev/null --max-time 3 "http://127.0.0.1:${WEB_PORT}/"; then
-            # 端口能应答就算活着。Hermes 自己重启 dashboard 时 pid 文件会过期，
-            # 只看 pid 会让 watchdog 每 30 秒再起一个、抢不到端口、无限循环。
-            LP=$(ss -tlnp 2>/dev/null | grep ":${WEB_PORT} " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
-            if [ -n "$LP" ] && [ "$LP" != "$(read_pid "$DASHBOARD_PID")" ]; then
-                echo "$LP" > "$DASHBOARD_PID"
-                log "dashboard pid refreshed -> $LP (port answering)"
+        # 网页控制台由 gateway 自带（Webapp），不再单独托管 dashboard 进程。
+        # 端口不应答只记日志：进程本身活着就别重复拉起，拉起由上面的 gateway 存活分支负责。
+        if ! curl -sf -o /dev/null --max-time 3 "http://127.0.0.1:${WEB_PORT}/"; then
+            now_ts=$(date +%s); last_ts=$(cat "$VAR_DIR/.last_web_warn" 2>/dev/null || echo 0)
+            if [ $((now_ts - last_ts)) -ge 300 ]; then
+                echo "$now_ts" > "$VAR_DIR/.last_web_warn"
+                log "webapp not answering on :${WEB_PORT} (gateway pid=$(read_pid "$GATEWAY_PID"))"
             fi
-        else
-            # 90s 冷却：安装/更新后 dashboard 启动慢，别每 30s 再拉一个抢端口
-            now_ts=$(date +%s); last_ts=$(cat "$VAR_DIR/.last_dash_restart" 2>/dev/null || echo 0)
-            if [ $((now_ts - last_ts)) -lt 90 ]; then
-                sleep "$INTERVAL"; continue
-            fi
-            echo "$now_ts" > "$VAR_DIR/.last_dash_restart"
-            log "dashboard down or unresponsive, restarting"
-            stop_pid_file "$DASHBOARD_PID"
-            # --isolated 与 cmd/main 保持一致：避免 data 里残留的 host-dashboard.json 让重启失败
-            local_dist="$SRC_DIR/hermes_cli/web_dist"
-            [ -f "$local_dist/index.html" ] && export HERMES_WEB_DIST="$local_dist"
-            configure_bundled_tui
-            setsid nohup "$HERMES_BIN" dashboard --isolated --host "$HOST" --port "$WEB_PORT" \
-                --no-open --skip-build >> "$VAR_DIR/dashboard.log" 2>&1 &
-            echo $! > "$DASHBOARD_PID"
         fi
     fi
     sleep "$INTERVAL"

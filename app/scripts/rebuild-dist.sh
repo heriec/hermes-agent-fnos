@@ -8,7 +8,12 @@ LOG_TAG=rebuild-dist
 
 export HOME="$DATA_DIR"
 export HERMES_HOME="$DATA_DIR"
-export PATH="$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="${GIT_BIN_PREFIX}$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
+# Webapp 渲染器要用 pnpm/node 构建；把 PM 管理的工具链挂到 PATH 前面
+for d in "$DATA_DIR"/tools/pnpm-*/ "$DATA_DIR"/tools/node-*/bin/; do
+    [ -d "$d" ] && PATH="${d%/}:$PATH"
+done
+export PATH
 # 重建脚本直接用包内 CPython 跑（不经过 hermes 入口），要自己把源码挂上 sys.path
 export PYTHONPATH="$SRC_DIR${PYTHONPATH:+:$PYTHONPATH}"
 
@@ -32,12 +37,28 @@ from hermes_cli.source_build import build_source_tui, source_build_env
 
 ok_web = _build_web_ui(root / "web")
 print("web build:", ok_web, flush=True)
+# 网页控制台现在是 Webapp（apps/desktop/dist-webapp）；源码更新后不重建就会停在旧界面。
+# 失败时标记 stale，让网关报“不可用”，而不是继续拿旧产物糊弄。
+ok_webapp = True
+try:
+    from hermes_cli.webapp import prepare_webapp_renderer
+    prepare_webapp_renderer(root)
+    print("webapp build: True", flush=True)
+except Exception as exc:
+    ok_webapp = False
+    print("webapp build failed:", exc, flush=True)
+    try:
+        from hermes_cli.webapp import mark_webapp_stale
+        mark_webapp_stale(root)
+    except Exception:
+        pass
 try:
     build_source_tui(root, env=source_build_env())
     print("tui build: True", flush=True)
 except Exception as exc:  # tui 失败不该阻断 web
     print("tui build failed:", exc, flush=True)
-sys.exit(0 if ok_web else 1)
+# Webapp 才是现在的网页界面：它建成了就算成功，旧 dashboard 的 web 构建失败不再是阻断项
+sys.exit(0 if (ok_webapp or ok_web) else 1)
 PY
 then
     echo "$HEAD" > "$DIST_MARK"

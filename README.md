@@ -44,7 +44,7 @@ $PKGVAR  = /vol1/@appdata/hermes-agent
 | `$PKGHOME/data/tools/` | PM 装的 CPython 3.14 与 node/ffmpeg 等工具（运行服务用的就是这份 python） |
 | `$PKGHOME/data/installs/` | PM 管理的依赖环境（带租约，正在用的不会被回收） |
 | `$PKGHOME/bin/hermes` | 启动入口 |
-| `$PKGVAR/` | 日志与 pid：`info.log`、`gateway.log`、`dashboard.log`、`watchdog.log` |
+| `$PKGVAR/` | 日志与 pid：`info.log`、`gateway.log`、`watchdog.log` |
 
 卸载或重装不会删除 `$PKGHOME/data/`，配置、会话与记忆都保留。
 
@@ -82,7 +82,7 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 ## 故障排查
 
-**Web 界面打不开**：看 `$PKGVAR/dashboard.log` 和 `$PKGVAR/info.log`，确认 9219 在监听。
+**Web 界面打不开**：看 `$PKGVAR/gateway.log`（搜 `Webapp`）和 `$PKGVAR/info.log`，确认 9219 在监听；界面由网关自带 Webapp 提供，渲染器在 `$PKGHOME/src/apps/desktop/dist-webapp`。
 
 **日志出现 `install state is not writable by this user`**：有人用 root 跑过 `hermes pm`，属主被改。重装应用即可（安装流程会重新 chown）。
 

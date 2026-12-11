@@ -1,6 +1,6 @@
 #!/bin/bash
-# Hermes Web 壳 —— 启停官方 gateway + dashboard，不包含任何自有面板。
-# start / stop / status，符合 fnOS fpk 生命周期约定。
+# Hermes Web 壳 —— 启停官方 gateway（网页控制台由 gateway 自己的 Webapp 提供），
+# 不包含任何自有面板。start / stop / status，符合 fnOS fpk 生命周期约定。
 
 D=$(cd "$(dirname "$0")" && pwd)
 LIB="$D/../scripts/lib.sh"
@@ -10,7 +10,7 @@ LOG_TAG=main
 
 export HOME="$DATA_DIR"
 export HERMES_HOME="$DATA_DIR"
-export PATH="$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="${GIT_BIN_PREFIX}$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
 export PYTHONUNBUFFERED=1
 
 start_gateway() {
@@ -24,27 +24,18 @@ start_gateway() {
     echo $! > "$GATEWAY_PID"
 }
 
-start_dashboard() {
-    if pid_alive "$DASHBOARD_PID" && own_pid "$(read_pid "$DASHBOARD_PID")"; then
-        log "dashboard already running pid=$(read_pid "$DASHBOARD_PID")"
-        return 0
-    fi
-    # LAN 直连：浏览器访问 http://<NAS>:<port>。非 loopback 绑定会强制启用
-    # 官方 auth gate —— 没配 dashboard.basic_auth 时 dashboard fail-closed 退出，
-    # 这正是我们要的：宁可起不来，也不裸奔。
-    local host=${HERMES_WEB_HOST:-0.0.0.0}
-    local dist="$SRC_DIR/hermes_cli/web_dist"
-    if [ -f "$dist/index.html" ]; then
-        export HERMES_WEB_DIST="$dist"
-    fi
-    configure_bundled_tui
-    log "starting dashboard on ${host}:${WEB_PORT}"
-    # --isolated：本机只应有这一个 Hermes（fpk 管理），不参与「attach 到别的 host backend」。
-    # 不加的话，只要 data 里存在别的实例留下的 host-dashboard.json（从旧 fpk 升级、或把 data
-    # 从别处搬过来），新实例就会拒绝启动（exit 78：this host is already served by ...）。
-    setsid nohup "$HERMES_BIN" dashboard --isolated --host "$host" --port "$WEB_PORT" \
-        --no-open --skip-build >> "$VAR_DIR/dashboard.log" 2>&1 &
-    echo $! > "$DASHBOARD_PID"
+# 网页控制台 = gateway 自带的 Webapp（官方新方案）。旧 `hermes dashboard` 已弃用，
+# 且同一端口只能有一个属主：gateway 先绑 WEB_PORT，dashboard 再起只会抢端口失败。
+# 这里改成等 gateway 把网页托管起来，不再另起进程。
+wait_web() {
+    local i
+    for i in $(seq 1 60); do
+        if curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:${WEB_PORT}/"; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
 }
 
 start_watchdog() {
@@ -55,30 +46,18 @@ start_watchdog() {
     echo $! > "$WATCHDOG_PID"
 }
 
-wait_ready() {
-    local i
-    for i in $(seq 1 30); do
-        if curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:${WEB_PORT}/"; then
-            return 0
-        fi
-        sleep 1
-    done
-    return 1
-}
-
 do_start() {
     [ -x "$HERMES_BIN" ] || die "未找到 $HERMES_BIN，请先安装内核"
     [ -x "${PY_BIN:-}" ] || die "未找到运行解释器（$DATA_DIR/tools/python-3.14* 缺失），执行 hermes pm install 或重装应用"
     have_src || die "未找到内核源码目录（$SRC_DIR）"
 
     start_gateway
-    start_dashboard
     start_watchdog
 
-    if wait_ready; then
-        log "started: dashboard http://${HERMES_WEB_HOST:-0.0.0.0}:${WEB_PORT}/ gateway pid=$(read_pid "$GATEWAY_PID")"
+    if wait_web; then
+        log "started: webapp http://${HERMES_WEB_HOST:-0.0.0.0}:${WEB_PORT}/ gateway pid=$(read_pid "$GATEWAY_PID")"
     else
-        log "WARNING: dashboard not answering on :${WEB_PORT} after 30s（见 $VAR_DIR/dashboard.log）"
+        log "WARNING: web UI not answering on :${WEB_PORT} after 60s（见 $VAR_DIR/gateway.log）"
     fi
     return 0
 }
@@ -97,7 +76,8 @@ do_status() {
         local lp
         lp=$(ss -tlnp 2>/dev/null | grep ":${WEB_PORT} " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
         [ -n "$lp" ] && own_pid "$lp" || return 3     # 端口被别的程序占着 → 不算我们活着
-        [ "$lp" != "$(read_pid "$DASHBOARD_PID")" ] && echo "$lp" > "$DASHBOARD_PID"
+        # 端口属主应就是这个 gateway（webapp 由它托管）
+        [ "$lp" = "$(read_pid "$GATEWAY_PID")" ] || echo "$lp" > "$GATEWAY_PID"
     fi
     return 0
 }

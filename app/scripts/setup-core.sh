@@ -31,6 +31,20 @@ PKG_MARK="$PKG_VER-${PKG_COMMIT:0:8}"
 log "mode=$MODE version=$HERMES_VERSION"
 log "APP_DIR=$APP_DIR HOME_DIR=$HOME_DIR DATA_DIR=$DATA_DIR"
 
+# ---------------------------------------------------------------- 旧版 dashboard 残留（<=0.7.17）
+# 旧版网页由独立 `hermes dashboard` 进程托管；它占着 9219，新版网关的 Webapp 就绑不上。
+# 只清命令行含本 home / 本包目录的进程，同机其它 Hermes 不动。
+if [ "$MODE" = "upgrade" ]; then
+    for pid in $(pgrep -f "hermes_cli.main dashboard" 2>/dev/null || true); do
+        cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+        case "$cmdline" in
+            *"$HOME_DIR"*|*"$APP_ROOT"*)
+                kill -TERM "$pid" 2>/dev/null && log "stopped legacy dashboard pid=$pid"
+                ;;
+        esac
+    done
+fi
+
 # ---------------------------------------------------------------- 数据目录骨架
 mkdir -p "$DATA_DIR"/{sessions,skills,memories,workspace,logs,hooks,bin,cron/output,profiles}
 
@@ -81,7 +95,17 @@ elif [ ! -f "$SRC_DIR/pyproject.toml" ] || [ "$(cat "$MARK" 2>/dev/null)" != "$P
 else
     log "source up to date (pkg=$PKG_MARK): $SRC_DIR"
 fi
-[ -f "$SRC_DIR/hermes_cli/web_dist/index.html" ] || log "WARNING: 包内 web_dist 缺失（Web 界面会空白）"
+[ -f "$SRC_DIR/hermes_cli/web_dist/index.html" ] || log "WARNING: 包内 web_dist 缺失（旧 dashboard 前端，已弃用可忽略）"
+
+# Webapp 渲染器（现在的网页界面）随包预构建。若源码因「网页更新过」被保留（旧版 src 里没有
+# apps/desktop/dist-webapp），从包里补一份，否则网关会报 Webapp unavailable、9219 没界面。
+WEBAPP_DIST="$SRC_DIR/apps/desktop/dist-webapp"
+if [ ! -f "$WEBAPP_DIST/index.html" ] && [ -f "$APP_DIR/src/apps/desktop/dist-webapp/index.html" ]; then
+    log "补 Webapp 渲染器: $APP_DIR/src/apps/desktop/dist-webapp -> $WEBAPP_DIST"
+    mkdir -p "$(dirname "$WEBAPP_DIST")"
+    cp -a --reflink=auto "$APP_DIR/src/apps/desktop/dist-webapp" "$WEBAPP_DIST" 2>>"$LOG_FILE" \
+        || log "WARNING: Webapp 渲染器复制失败（网页可能打不开，可跑 hermes webapp --build-only 重建）"
+fi
 
 # 真实落盘源码的 commit（用户网页更新过时比包内 commit 新）
 SRC_HEAD=$("${GIT_SRC[@]}" rev-parse HEAD 2>/dev/null || true)
@@ -233,6 +257,29 @@ print("scrypt$16384$8$1$%s$%s" % (base64.b64encode(salt).decode(), base64.b64enc
     fi
 fi
 
+# ================================================================= webapp 开关
+# 网页控制台 = 网关自带 Webapp：config.yaml 里没有 webapp 段时 9219 根本不会被监听，
+# 全新安装会中招。注意 ruamel 只在 PM 环境里（tools/python 直接跑 YAML 会 ModuleNotFoundError），
+# 所以这里走官方 CLI，并且只在值不对时才写。
+if [ "$DRY" != "1" ] && [ -x "$HERMES_BIN" ]; then
+    cfg_ok=1
+    [ "$("$HERMES_BIN" config get webapp.enabled 2>/dev/null | tail -1)" = "true" ] || cfg_ok=0
+    [ "$("$HERMES_BIN" config get webapp.host 2>/dev/null | tail -1)" = "0.0.0.0" ] || cfg_ok=0
+    [ "$("$HERMES_BIN" config get webapp.port 2>/dev/null | tail -1)" = "$WEB_PORT" ] || cfg_ok=0
+    if [ "$cfg_ok" = "1" ]; then
+        log "webapp 配置就绪（enabled=true host=0.0.0.0 port=$WEB_PORT）"
+    else
+        [ -f "$DATA_DIR/config.yaml" ] && cp -a "$DATA_DIR/config.yaml" "$DATA_DIR/config.yaml.bak-webapp" 2>/dev/null || true
+        if "$HERMES_BIN" config set webapp.enabled true >>"$LOG_FILE" 2>&1 \
+           && "$HERMES_BIN" config set webapp.host 0.0.0.0 >>"$LOG_FILE" 2>&1 \
+           && "$HERMES_BIN" config set webapp.port "$WEB_PORT" >>"$LOG_FILE" 2>&1; then
+            log "webapp 配置已写入（enabled=true host=0.0.0.0 port=$WEB_PORT）"
+        else
+            log "WARNING: webapp 配置写入失败——网页可能打不开，手动执行 hermes config set webapp.enabled true"
+        fi
+    fi
+fi
+
 # ---------------------------------------------------------------- 源码指向校验
 # 确认入口脚本 import 到的是本次安装的源码。
 if [ "$DRY" != "1" ] && [ -x "$PY_BIN" ]; then
@@ -242,13 +289,14 @@ fi
 
 # 包内 dist 是按包内 commit 构建的；源码被网页更新过（HEAD 更新）时，
 # marker 要记包内 commit，watchdog 才会重建，否则会拿旧 dist 配新后端。
+# 现在网页界面是 Webapp 渲染器（dist-webapp），marker 以它为准。
 if [ -d "$SRC_DIR/.git" ] && [ -n "$PKG_COMMIT" ]; then
-    if [ -f "$SRC_DIR/hermes_cli/web_dist/index.html" ]; then
+    if [ -f "$WEBAPP_DIST/index.html" ]; then
         echo "$PKG_COMMIT" > "$DIST_MARK"
-        log "dist marker: $(cut -c1-10 "$DIST_MARK") (built) | src HEAD: ${SRC_HEAD:0:10}"
+        log "dist marker: $(cut -c1-10 "$DIST_MARK") (webapp bundle) | src HEAD: ${SRC_HEAD:0:10}"
     else
-        rm -f "$DIST_MARK"   # dist 不完整就别写 marker，交给 watchdog 重建
-        log "WARNING: web_dist 缺失，已清 marker，启动后会自动重建"
+        rm -f "$DIST_MARK"   # 渲染器不完整就别写 marker，交给 watchdog 重建
+        log "WARNING: dist-webapp 缺失，已清 marker，启动后会自动重建"
     fi
 fi
 

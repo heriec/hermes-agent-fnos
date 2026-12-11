@@ -33,7 +33,17 @@ resolve_py() {
     return 1
 }
 PY_BIN=$(resolve_py || true)
-HERMES_BIN="$HOME_DIR/bin/hermes"
+# 网页控制台由 gateway 自带（Webapp）；官方已弃用 `hermes dashboard`，
+# bin/hermes-fpk 会把这种调用吃掉、其余原样转交（包重打包后可直接指回 bin/hermes）。
+if [ -x "$HOME_DIR/bin/hermes-fpk" ]; then
+    HERMES_BIN="$HOME_DIR/bin/hermes-fpk"
+else
+    HERMES_BIN="$HOME_DIR/bin/hermes"
+fi
+# fnOS 自带 /usr/bin/git 是 2.39.5；git 应用包给的是 2.56.1，存在就排到 PATH 最前，
+# 否则 gateway 内的 git 操作（hermes update / 源码拉取）一直用系统旧版。
+GIT_BIN_PREFIX=""
+[ -x /var/apps/git/target/bin/git ] && GIT_BIN_PREFIX="/var/apps/git/target/bin:"
 
 # 端口：优先环境变量，其次打包时写入的 config/web_port（缺省 9219）
 WEB_PORT=${HERMES_WEB_PORT:-$(cat "$APP_DIR/config/web_port" 2>/dev/null || echo 9219)}
