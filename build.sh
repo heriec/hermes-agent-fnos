@@ -76,9 +76,13 @@ if [ "$DO_WEB" = 1 ]; then
     ( cd "$SRC/web" && npm ci --no-audit --no-fund && npm run build )
     [ -f "$SRC/hermes_cli/web_dist/index.html" ] || { echo "web_dist missing"; exit 1; }
 fi
-[ -f "$SRC/hermes_cli/web_dist/index.html" ] || {
-    echo "WARNING: 源码里没有 web_dist，装完 Web 界面会 404" >&2
+# 网页界面现在是网关自带的 Webapp（dist-webapp），它必须在包里，否则装完 9219 没界面。
+[ -f "$SRC/apps/desktop/dist-webapp/index.html" ] || {
+    echo "ERROR: 缺少 apps/desktop/dist-webapp（Webapp 渲染器），先跑 hermes webapp --build-only" >&2
+    exit 1
 }
+# 旧 dashboard 前端（web_dist）已弃用，缺了只是没旧界面，不影响安装
+[ -f "$SRC/hermes_cli/web_dist/index.html" ] || echo "NOTE: 源码里没有 web_dist（旧 dashboard 前端，已弃用，忽略）" >&2
 
 [ -s "$SRC/ui-tui/dist/entry.js" ] || { echo "缺少预构建终端 ui-tui/dist/entry.js，停止打包" >&2; exit 1; }
 
