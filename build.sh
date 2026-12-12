@@ -283,6 +283,11 @@ PY
 
 chmod +x "$PKG"/cmd/* "$PKG"/app/scripts/*.sh
 
+# 钩子在 fnOS 的 payload 目录里执行，那时安装目录的 scripts/ 可能已经不在。
+# 把 lib.sh 复制一份进 cmd/，_lib.sh 优先加载它，钩子就不再依赖安装目录状态。
+cp -f "$PKG/app/scripts/lib.sh" "$PKG/cmd/lib.sh"
+[ -s "$PKG/cmd/lib.sh" ] || { echo "ERROR: cmd/lib.sh 缺失，钩子会加载失败" >&2; exit 1; }
+
 # ---------------------------------------------------------------- 打包（自带实现）
 # fpk 就是一个 gzip tar：app.tgz + manifest + cmd/ + config/ + wizard/ + 图标；
 # manifest.checksum 必须等于 md5(app.tgz)，fnOS 安装时会校验。
