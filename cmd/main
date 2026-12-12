@@ -33,7 +33,7 @@ start_watchdog() {
 # 网关起来后它同时监听 WEB_PORT（网页）与消息渠道
 wait_web() {
     local i
-    for i in $(seq 1 60); do
+    for i in $(seq 1 120); do
         curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:${WEB_PORT}/" && return 0
         sleep 1
     done
@@ -53,9 +53,9 @@ do_start() {
         return 0
     fi
     # 起不来要让应用中心看见，而不是只留一行日志
-    log "ERROR: web not answering on :${WEB_PORT} after 60s（见 $VAR_DIR/gateway.log）"
+    log "ERROR: web not answering on :${WEB_PORT} after 120s（见 $VAR_DIR/gateway.log）"
     if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
-        echo "启动失败：${WEB_PORT} 端口 60 秒内没有应答，详见 $VAR_DIR/gateway.log" > "$TRIM_TEMP_LOGFILE" 2>/dev/null
+        echo "启动失败：${WEB_PORT} 端口 120 秒内没有应答，详见 $VAR_DIR/gateway.log" > "$TRIM_TEMP_LOGFILE" 2>/dev/null
     fi
     return 1
 }
