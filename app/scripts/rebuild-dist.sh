@@ -55,7 +55,10 @@ sys.exit(0 if ok else 1)
 PY
 then
     echo "$HEAD" > "$DIST_MARK"
+    rm -f "$VAR_DIR/.rebuild_last_fail"
     log "dist rebuilt for ${HEAD:0:10}"
 else
-    log "dist rebuild failed, see $VAR_DIR/rebuild-dist.log"
+    # 记下失败时间，watchdog 据此退避（否则每 30 秒重跑一次完整构建）
+    date +%s > "$VAR_DIR/.rebuild_last_fail" 2>/dev/null || true
+    log "dist rebuild failed, see $VAR_DIR/rebuild-dist.log（已退避 ${HERMES_REBUILD_RETRY:-600}s）"
 fi

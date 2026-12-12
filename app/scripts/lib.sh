@@ -37,8 +37,29 @@ HERMES_BIN="$HOME_DIR/bin/hermes"
 GIT_BIN_PREFIX=""
 [ -x /var/apps/git/target/bin/git ] && GIT_BIN_PREFIX="/var/apps/git/target/bin:"
 
-# 端口：优先环境变量，其次打包时写入的 config/web_port（缺省 9219）
-WEB_PORT=${HERMES_WEB_PORT:-$(cat "$APP_DIR/config/web_port" 2>/dev/null || echo 9219)}
+# 端口：以用户配置为准（config.yaml 的 webapp.port），读不到再回退打包写入的 config/web_port
+# 两个来源必须同源，否则用户在配置里改了端口，watchdog/status 会一直报“9219 不应答”。
+webapp_cfg_value() {   # webapp_cfg_value <enabled|host|port>
+    local cfg="$HOME_DIR/data/config.yaml" key=$1
+    [ -r "$cfg" ] || return 0
+    awk -v key="$key" '
+        /^webapp:[[:space:]]*(#.*)?$/ { inb = 1; next }
+        inb && /^[^[:space:]#]/ { exit }
+        inb && $0 ~ ("^[[:space:]]+" key ":") {
+            sub("^[[:space:]]+" key ":[[:space:]]*", "")
+            sub(/[[:space:]]*#.*/, "")
+            gsub(/["\047]/, "")
+            print
+            exit
+        }
+    ' "$cfg"
+}
+WEB_PORT=${HERMES_WEB_PORT:-}
+if [ -z "$WEB_PORT" ]; then
+    WEB_PORT=$(webapp_cfg_value port)
+    [ -n "$WEB_PORT" ] || WEB_PORT=$(cat "$APP_DIR/config/web_port" 2>/dev/null || true)
+    [ -n "$WEB_PORT" ] || WEB_PORT=9219
+fi
 LOG_FILE="$VAR_DIR/info.log"
 
 # fnOS 的 git helper 目录有时指向不存在的路径，git 就认不出 remote-https（网页更新失败）
@@ -86,13 +107,17 @@ pid_alive() {
 
 read_pid() { head -n1 "$1" 2>/dev/null | tr -d '[:space:]'; }
 
-# pid 文件可能指向被系统回收复用的 pid；下手前确认命令行属于本应用
+# pid 文件可能指向被系统回收复用的 pid；下手前确认命令行属于本应用。
+# 同时比对字面路径与 realpath：HOME_DIR 常见是 /var/apps/<app>/home 这类软链，
+# 而进程命令行里是它解析后的真实路径（/vol1/@apphome/<app>/...）。
 own_pid() {
-    local p=$1 cmd
+    local p=$1 cmd real_home real_app
     [ -r "/proc/$p/cmdline" ] || return 1
     cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null)
+    real_home=$(readlink -f "$HOME_DIR" 2>/dev/null || echo "$HOME_DIR")
+    real_app=$(readlink -f "$APP_ROOT" 2>/dev/null || echo "$APP_ROOT")
     case "$cmd" in
-        *"$HOME_DIR"*|*"$APP_ROOT"*) return 0 ;;
+        *"$HOME_DIR"*|*"$APP_ROOT"*|*"$real_home"*|*"$real_app"*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -115,16 +140,25 @@ stop_pid_file() {
     rm -f "$f"
 }
 
-# 只清理本安装目录下的进程，绝不误伤同机其它 Hermes
+# 只清理本安装目录下的进程，绝不误伤同机其它 Hermes。
+# 路径变量为空时直接跳过：pkill -f "" 会匹配整机所有进程。
 kill_own_processes() {
-    local pat
+    local pat patterns=()
+    # 路径变量缺失时绝不能拼出 "/src"、"/tools/python" 这种超宽模式
+    [ -n "${HOME_DIR:-}" ] && [ -n "${DATA_DIR:-}" ] && [ -n "${APP_DIR:-}" ] \
+        || { log "WARNING: 路径变量未定义，跳过进程清理"; return 0; }
     for pat in "$DATA_DIR/tools/python" "$HOME_DIR/src" "$HOME_DIR/bin/hermes" \
                "$APP_DIR/scripts/watchdog.sh"; do
+        case "$pat" in
+            /?*) patterns+=("$pat") ;;
+        esac
+    done
+    [ "${#patterns[@]}" -gt 0 ] || { log "WARNING: 路径变量为空，跳过进程清理"; return 0; }
+    for pat in "${patterns[@]}"; do
         pkill -TERM -f "$pat" 2>/dev/null || true
     done
     sleep 1
-    for pat in "$DATA_DIR/tools/python" "$HOME_DIR/src" "$HOME_DIR/bin/hermes" \
-               "$APP_DIR/scripts/watchdog.sh"; do
+    for pat in "${patterns[@]}"; do
         pkill -KILL -f "$pat" 2>/dev/null || true
     done
 }

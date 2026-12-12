@@ -1,13 +1,16 @@
 #!/bin/bash
 # 打包脚本：把指定 Hermes 源码版本打成 fpk。
 #
-#   ./build.sh --from /vol1/@appcenter/hermes-agent/hermes-src --no-web   # 用本机已构建源码
-#   ./build.sh --tag 2026.10.30                                          # 克隆并构建前端（需网络）
+#   ./build.sh --from /vol1/@apphome/hermes-agent/src --no-web   # 用本机已构建源码（会先复制，不改原目录）
+#   ./build.sh --tag 2026.10.30                                  # 克隆并构建前端（需网络）
 #
-# 可选: --appname <name> --version <pkgver> --kernel-version <tag> --port <port> --no-web
+# 可选: --appname <name> --version <pkgver> --kernel-version <tag> --port <port>
+#       --no-web  复用已建好的前端产物
+#       --in-place 直接在你给的源码目录上动手（默认先复制，避免删 tests/、改工作树）
 #
-# 产物: <项目根>/<appname>.fpk
-# 说明: 所有组装都在 .build/pkg 里做，项目目录只保留脚本与配置。
+# 默认值来自 build.env（PKG_VERSION / PKG_GIT_ACCEL），命令行参数优先。
+# 产物: <项目根>/<appname>-<版本>.fpk（旧包会被清理，只留最新一个）
+# 说明: 所有组装都在 .build/ 里做，项目目录只保留脚本与配置。
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
@@ -22,7 +25,11 @@ SRC=""
 TAG=""
 DO_WEB=1
 APPNAME="hermes-agent"
-VERSION="0.0.0"
+# 本地与 CI 共用 build.env 的默认值（版本号、加速前缀）；命令行参数仍然优先。
+# 注意：内核版本/commit 不从这里取——必须来自 --tag/--commit 或源码 .git，
+# 否则用旧源码打新包会把戳记写错。
+[ -f "$ROOT/build.env" ] && . "$ROOT/build.env"
+VERSION="${PKG_VERSION:-0.0.0}"
 KERNEL_VERSION=""
 COMMIT=""
 COMMIT_DATE=""
@@ -39,6 +46,7 @@ while [ $# -gt 0 ]; do
         --commit) COMMIT="$2"; shift 2 ;;
         --commit-date) COMMIT_DATE="$2"; shift 2 ;;
         --port) PORT="$2"; shift 2 ;;
+        --in-place) IN_PLACE=1; shift ;;
         -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) echo "unknown arg: $1" >&2; exit 2 ;;
     esac
@@ -61,6 +69,13 @@ if [ -n "$TAG" ]; then
         if git clone --depth 1 --branch "$TAG" "$URL" "$SRC" 2>/dev/null; then ok=1; break; fi
     done
     [ "$ok" = 1 ] || { echo "clone failed (tag=$TAG)"; exit 1; }
+elif [ "${IN_PLACE:-0}" != "1" ]; then
+    # 打包会对源码做 sparse-checkout、删 tests/website、git checkout -- .
+    # 默认先复制一份再动手，绝不改你给的目录（--in-place 可关闭，用于一次性构建机）。
+    echo ">>> copy source to work dir: $SRC -> $WORK/src"
+    mkdir -p "$WORK"
+    cp -a --reflink=auto "$SRC" "$WORK/src" || { echo "source copy failed"; exit 1; }
+    SRC="$WORK/src"
 fi
 [ -f "$SRC/pyproject.toml" ] || { echo "not a hermes source tree: $SRC" >&2; exit 1; }
 

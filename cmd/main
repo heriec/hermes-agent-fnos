@@ -5,7 +5,10 @@
 D=$(cd "$(dirname "$0")" && pwd)
 LIB="$D/../scripts/lib.sh"
 [ -f "$LIB" ] || LIB="${TRIM_APPDEST:-$D/../target}/scripts/lib.sh"
-. "$LIB"
+set -u
+. "$LIB" || { echo "lib.sh 加载失败: $LIB" >&2; exit 1; }
+[ -n "${HOME_DIR:-}" ] && [ -n "${VAR_DIR:-}" ] && [ -n "${DATA_DIR:-}" ] \
+    || { echo "路径变量缺失（HOME_DIR/VAR_DIR/DATA_DIR）" >&2; exit 1; }
 LOG_TAG=main
 
 export HOME="$DATA_DIR"
@@ -52,10 +55,14 @@ do_start() {
 
     if wait_web; then
         log "started: web http://<nas>:${WEB_PORT}/ gateway pid=$(read_pid "$GATEWAY_PID")"
-    else
-        log "WARNING: web not answering on :${WEB_PORT} after 60s（见 $VAR_DIR/gateway.log）"
+        return 0
     fi
-    return 0
+    # 起不来要让应用中心看见，而不是只留一行日志
+    log "ERROR: web not answering on :${WEB_PORT} after 60s（见 $VAR_DIR/gateway.log）"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        echo "启动失败：${WEB_PORT} 端口 60 秒内没有应答，详见 $VAR_DIR/gateway.log" > "$TRIM_TEMP_LOGFILE" 2>/dev/null
+    fi
+    return 1
 }
 
 do_stop() {

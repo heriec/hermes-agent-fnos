@@ -46,7 +46,7 @@ $PKGVAR  = /vol1/@appdata/hermes-agent
 | `$PKGHOME/bin/hermes` | 启动入口 |
 | `$PKGVAR/` | 日志与 pid：`info.log`、`gateway.log`、`watchdog.log` |
 
-卸载或重装不会删除 `$PKGHOME/data/`，配置、会话与记忆都保留。卸载会清掉程序部分（`src/`、`python/`、`bin/`，约 1 GB），重新安装时再铺源码、重新拉依赖。
+卸载或重装不会删除 `$PKGHOME/data/`，配置、会话与记忆都保留。卸载会清掉程序部分（`src/`、`python/`、`bin/`，约 1 GB），重装时重新铺源码；`data/installs`、`data/tools` 属于数据目录，会保留复用，不必重新下载依赖。
 
 应用中心的入口只有管理员可见（`app/ui/config` 的 `allUsers: false`），普通 NAS 账号看不到图标；网页仍可用 `http://<NAS 地址>:9219` 直接访问。
 
@@ -87,6 +87,8 @@ $H/bin/hermes pm doctor        # 依赖体检
 **Web 界面打不开**：看 `$PKGVAR/gateway.log`（搜 `Webapp`）和 `$PKGVAR/info.log`，确认 9219 在监听；界面由网关自带 Webapp 提供，渲染器在 `$PKGHOME/src/apps/desktop/dist-webapp`。
 
 **网页是登录页但没有密码**：Web 登录是 fail-closed——`.env` 里没有 `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH` 时网关不会把网页敞开，而是压根不监听 9219。重装应用（向导里重设密码）或在 `$PKGVAR/info.log` 里找安装期生成的随机密码。
+
+**忘记 Web 密码**：密码只存哈希，改不回来，只能重设。先删掉 `$PKGHOME/data/.env` 里 `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`、`HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH`、`HERMES_DASHBOARD_BASIC_AUTH_SECRET` 三行（环境变量优先于 config.yaml，不删掉会盖住新密码），然后用管理员账号执行 `$H/bin/hermes webapp password` 重设，最后重启应用。
 
 **日志出现 `install state is not writable by this user`**：有人用 root 跑过 `hermes pm`，属主被改。重装应用即可（安装流程会重新 chown）。
 

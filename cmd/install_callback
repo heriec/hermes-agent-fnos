@@ -3,6 +3,9 @@
 D=$(cd "$(dirname "$0")" && pwd)
 LIB="$D/../scripts/lib.sh"
 [ -f "$LIB" ] || LIB="${TRIM_APPDEST:-$D/../target}/scripts/lib.sh"
-. "$LIB"
+set -u
+. "$LIB" || { echo "lib.sh 加载失败: $LIB" >&2; exit 1; }
+[ -n "${HOME_DIR:-}" ] && [ -n "${VAR_DIR:-}" ] && [ -n "${DATA_DIR:-}" ] \
+    || { echo "路径变量缺失（HOME_DIR/VAR_DIR/DATA_DIR）" >&2; exit 1; }
 
 exec bash "$APP_DIR/scripts/setup-core.sh" install

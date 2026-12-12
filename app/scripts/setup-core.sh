@@ -55,13 +55,17 @@ mkdir -p "$DATA_DIR"/{sessions,skills,memories,workspace,logs,hooks,bin,cron/out
 # 注意：fnOS 上 ldconfig -p 不一定列出它（实测装了也查不到），所以文件存在也认。
 if ls /usr/lib/*/libatomic.so.1 /lib/*/libatomic.so.1 >/dev/null 2>&1 || ldconfig -p 2>/dev/null | grep -q 'libatomic\.so\.1'; then
     log "libatomic.so.1 已存在"
-else
+elif [ "$(id -u)" = "0" ]; then
     log "缺少 libatomic.so.1（Hermes 自管 node 需要），安装 libatomic1"
     if DEBIAN_FRONTEND=noninteractive apt-get install -y libatomic1 >>"$LOG_FILE" 2>&1; then
         log "libatomic1 安装成功"
     else
         log "WARNING: libatomic1 安装失败——Hermes 自管 node 与 LSP 会起不来，可手动执行 apt-get install -y libatomic1"
     fi
+else
+    # 生命周期以 package 用户运行，没有 apt 权限：这里只能明确告知，别假装能装
+    log "WARNING: 缺少 libatomic.so.1 且当前非 root，无法自动安装（node/终端会起不来）"
+    [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "缺少 libatomic.so.1，请用管理员账号执行：sudo apt-get install -y libatomic1" > "$TRIM_TEMP_LOGFILE" 2>/dev/null
 fi
 mkdir -p "$VAR_DIR" "$HOME_DIR/bin"
 
@@ -92,9 +96,25 @@ elif [ ! -f "$SRC_DIR/pyproject.toml" ] || [ "$(cat "$MARK" 2>/dev/null)" != "$P
         log "本地 HEAD ${cur_head:0:10} 不是包内 commit ${PKG_COMMIT:0:10} 的后代 → 以包为准重铺源码"
     fi
     log "syncing source: $PKG_SRC_LOCAL -> $SRC_DIR (pkg=$PKG_MARK, prev=$(cat "$MARK" 2>/dev/null || echo none))"
-    mkdir -p "$SRC_DIR"
-    find "$SRC_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-    cp -a --reflink=auto "$PKG_SRC_LOCAL"/. "$SRC_DIR"/ 2>>"$LOG_FILE" || die "源码复制失败"
+    # 先拷到同目录的 .src.new，校验通过再换上去：中途失败旧源码不动
+    NEW_SRC="$(dirname "$SRC_DIR")/.src.new"
+    OLD_SRC="$(dirname "$SRC_DIR")/.src.old"
+    rm -rf "$NEW_SRC" "$OLD_SRC"
+    mkdir -p "$NEW_SRC"
+    if ! cp -a --reflink=auto "$PKG_SRC_LOCAL"/. "$NEW_SRC"/ 2>>"$LOG_FILE" \
+       || [ ! -f "$NEW_SRC/pyproject.toml" ]; then
+        rm -rf "$NEW_SRC"
+        die "源码复制失败或不完整，已保留旧源码（$SRC_DIR）"
+    fi
+    if [ -d "$SRC_DIR" ] && ! mv "$SRC_DIR" "$OLD_SRC"; then
+        rm -rf "$NEW_SRC"
+        die "旧源码归档失败（$SRC_DIR）"
+    fi
+    if ! mv "$NEW_SRC" "$SRC_DIR"; then
+        [ -d "$OLD_SRC" ] && mv "$OLD_SRC" "$SRC_DIR"
+        die "新源码替换失败，已回滚旧源码"
+    fi
+    rm -rf "$OLD_SRC"
     echo "$PKG_MARK" > "$MARK"
 else
     log "source up to date (pkg=$PKG_MARK): $SRC_DIR"
@@ -131,9 +151,22 @@ if [ -d "$APP_DIR/python" ]; then
     CUR_PY=$([ -x "$BOOT_PY" ] && "$BOOT_PY" -V 2>&1 || true)
     if [ "$NEW_PY" != "$CUR_PY" ]; then
         log "installing bundled python ($NEW_PY) -> $HOME_DIR/python"
-        rm -rf "$HOME_DIR/python"
-        cp -a --reflink=auto "$APP_DIR/python" "$HOME_DIR/python" >>"$LOG_FILE" 2>&1 \
-            || die "包内 python 复制失败"
+        # 同样是先落 .new 再换，避免 cp 失败后没有解释器可用
+        rm -rf "$HOME_DIR/python.new" "$HOME_DIR/python.old"
+        if ! cp -a --reflink=auto "$APP_DIR/python" "$HOME_DIR/python.new" >>"$LOG_FILE" 2>&1 \
+           || [ ! -x "$HOME_DIR/python.new/bin/python3" ]; then
+            rm -rf "$HOME_DIR/python.new"
+            [ -x "$BOOT_PY" ] || die "包内 python 复制失败，且现有解释器不可用"
+            log "WARNING: 包内 python 复制失败，沿用现有解释器"
+        else
+            [ -d "$HOME_DIR/python" ] && mv "$HOME_DIR/python" "$HOME_DIR/python.old"
+            if mv "$HOME_DIR/python.new" "$HOME_DIR/python"; then
+                rm -rf "$HOME_DIR/python.old"
+            else
+                [ -d "$HOME_DIR/python.old" ] && mv "$HOME_DIR/python.old" "$HOME_DIR/python"
+                die "包内 python 替换失败，已回滚"
+            fi
+        fi
     fi
 fi
 [ -x "$BOOT_PY" ] || die "找不到包内 CPython（$APP_DIR/python）"
@@ -216,6 +249,10 @@ ENV_FILE="$DATA_DIR/.env"
 DASH_USER=${hermes_dash_user:-admin}
 DASH_USER=${DASH_USER//\'/}     # 值要写进 .env 的单引号里
 DASH_PASS=${hermes_dash_password:-}
+DASH_PASS_CONFIRM=${hermes_dash_password_confirm:-}
+if [ -n "$DASH_PASS" ] && [ -n "$DASH_PASS_CONFIRM" ] && [ "$DASH_PASS" != "$DASH_PASS_CONFIRM" ]; then
+    die "两次输入的密码不一致，请重新安装并在向导里填一致"
+fi
 
 env_set() {   # env_set KEY=VALUE ...：改已有键、没有就追加，绝不产生重复行
     "$PY_BIN" - "$ENV_FILE" "$@" <<'PY'
@@ -231,7 +268,7 @@ if path.exists():
 PY
 }
 
-if grep -q '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=' "$ENV_FILE" 2>/dev/null; then
+if grep -qE '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=..' "$ENV_FILE" 2>/dev/null; then
     log "Web 登录密码沿用第一次安装时设置的，不修改"
 else
     if [ -z "$DASH_PASS" ]; then
@@ -284,16 +321,17 @@ PY
     want_enabled=$(printf '%s\n' "$webapp_cfg" | sed -n 's/^enabled=//p')
     want_host=$(printf '%s\n' "$webapp_cfg" | sed -n 's/^host=//p')
     want_port=$(printf '%s\n' "$webapp_cfg" | sed -n 's/^port=//p')
-    if [ "$want_enabled" = "true" ] && [ "$want_host" = "0.0.0.0" ] && [ "$want_port" = "$WEB_PORT" ]; then
-        log "webapp 配置就绪（enabled=true host=0.0.0.0 port=$WEB_PORT）"
+    if [ -n "$want_enabled" ] && [ -n "$want_host" ] && [ -n "$want_port" ]; then
+        # 已经有一套完整配置：用户改过的值（比如 host 改回 127.0.0.1、换端口）一律尊重
+        log "webapp 配置已存在（enabled=$want_enabled host=$want_host port=$want_port），不改"
     else
         [ -f "$DATA_DIR/config.yaml" ] && cp -a "$DATA_DIR/config.yaml" "$DATA_DIR/config.yaml.bak-webapp" 2>/dev/null || true
         cfg_written=1
-        [ "$want_enabled" = "true" ] || { "$HERMES_BIN" config set webapp.enabled true >>"$LOG_FILE" 2>&1 || cfg_written=0; }
-        [ "$want_host" = "0.0.0.0" ] || { "$HERMES_BIN" config set webapp.host 0.0.0.0 >>"$LOG_FILE" 2>&1 || cfg_written=0; }
-        [ "$want_port" = "$WEB_PORT" ] || { "$HERMES_BIN" config set webapp.port "$WEB_PORT" >>"$LOG_FILE" 2>&1 || cfg_written=0; }
+        [ -n "$want_enabled" ] || { "$HERMES_BIN" config set webapp.enabled true >>"$LOG_FILE" 2>&1 || cfg_written=0; }
+        [ -n "$want_host" ] || { "$HERMES_BIN" config set webapp.host 0.0.0.0 >>"$LOG_FILE" 2>&1 || cfg_written=0; }
+        [ -n "$want_port" ] || { "$HERMES_BIN" config set webapp.port "$WEB_PORT" >>"$LOG_FILE" 2>&1 || cfg_written=0; }
         if [ "$cfg_written" = "1" ]; then
-            log "webapp 配置已写入（enabled=true host=0.0.0.0 port=$WEB_PORT）"
+            log "webapp 配置已补齐（enabled=${want_enabled:-true} host=${want_host:-0.0.0.0} port=${want_port:-$WEB_PORT}）"
         else
             log "WARNING: webapp 配置写入失败——网页可能打不开，手动执行 hermes config set webapp.enabled true"
         fi
