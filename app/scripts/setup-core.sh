@@ -135,23 +135,18 @@ SRC_HEAD=$("${GIT_SRC[@]}" rev-parse HEAD 2>/dev/null || true)
 # ---------------------------------------------------------------- 启动器
 # 入口 = 包内 CPython + 一个 3 行脚本。依赖不在这里装：hermes_bootstrap 启动时
 # 把 PM 提交的那一代依赖挂到 sys.path。
-DRY=${HERMES_FPK_DRY_RUN:-0}
 # HERMES_HOME 必须显式给出：不给的话 hermes 会按 $HOME/.hermes 建缓存/日志目录，
 # 于是每次安装都在 data/ 下多出一个空的 .hermes/。
 export HOME="$DATA_DIR" HERMES_HOME="$DATA_DIR"
-if [ "$DRY" = "1" ]; then
-    log "DRY RUN: 跳过 launcher/pm"
-    mkdir -p "$HOME_DIR/bin"
-    printf '#!/bin/sh\nexit 0\n' > "$HERMES_BIN"
-    chmod +x "$HERMES_BIN"
-else
+[ -d "$APP_DIR/python" ] || [ -x "$BOOT_PY" ] || die "安装包缺少内置 python（$APP_DIR/python），且现有解释器不可用"
+
 # 1) 包里那份 python 落到 HOME（点火用：只在装包时把 PM 跑起来）
 if [ -d "$APP_DIR/python" ]; then
     NEW_PY=$("$APP_DIR/python/bin/python3" -V 2>&1 || true)
     CUR_PY=$([ -x "$BOOT_PY" ] && "$BOOT_PY" -V 2>&1 || true)
     if [ "$NEW_PY" != "$CUR_PY" ]; then
         log "installing bundled python ($NEW_PY) -> $HOME_DIR/python"
-        # 同样是先落 .new 再换，避免 cp 失败后没有解释器可用
+        # 先落 .new 再换，避免 cp 失败后没有解释器可用
         rm -rf "$HOME_DIR/python.new" "$HOME_DIR/python.old"
         if ! cp -a --reflink=auto "$APP_DIR/python" "$HOME_DIR/python.new" >>"$LOG_FILE" 2>&1 \
            || [ ! -x "$HOME_DIR/python.new/bin/python3" ]; then
@@ -211,7 +206,6 @@ chmod +x "$HERMES_BIN"
 
 ACTUAL=$("$HERMES_BIN" --version 2>/dev/null | head -1 || echo unknown)
 log "launcher ready: $ACTUAL"
-fi  # DRY
 
 # ---------------------------------------------------------------- 安装戳兜底
 # install-stamp.json 的 commit 若是全零，Hermes 会当占位符 → Web 显示 unknown。
@@ -279,30 +273,26 @@ else
         log "WARNING: 安装时未提供密码，已生成随机密码"
         [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "Web 登录：$DASH_USER / $DASH_PASS" >> "$TRIM_TEMP_LOGFILE"
     fi
-    if [ "$DRY" = "1" ]; then
-        log "DRY: 跳过 Web 凭据写入"
-    else
-        # 只用标准库算 scrypt，格式与 plugins.dashboard_auth.basic.hash_password 一致
-        DASH_HASH=$(printf '%s' "$DASH_PASS" | "$PY_BIN" -c '
+    # 只用标准库算 scrypt，格式与 plugins.dashboard_auth.basic.hash_password 一致
+    DASH_HASH=$(printf '%s' "$DASH_PASS" | "$PY_BIN" -c '
 import base64, hashlib, secrets, sys
 salt = secrets.token_bytes(16)
 dk = hashlib.scrypt(sys.stdin.read().encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32, maxmem=0)
 print("scrypt$16384$8$1$%s$%s" % (base64.b64encode(salt).decode(), base64.b64encode(dk).decode()))
 ' 2>>"$LOG_FILE")
-        [ -n "$DASH_HASH" ] || die "密码哈希生成失败"
-        SECRET=$(openssl rand -base64 32 2>/dev/null | tr -d '\n')
-        env_set "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$DASH_USER" \
-                "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=$DASH_HASH" \
-                "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$SECRET"
-        log "Web 登录凭据已写入（user=$DASH_USER）"
-    fi
+    [ -n "$DASH_HASH" ] || die "密码哈希生成失败"
+    SECRET=$(openssl rand -base64 32 2>/dev/null | tr -d '\n')
+    env_set "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$DASH_USER" \
+            "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=$DASH_HASH" \
+            "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$SECRET"
+    log "Web 登录凭据已写入（user=$DASH_USER）"
 fi
 
 # ================================================================= webapp 开关
 # 网页控制台 = 网关自带 Webapp：config.yaml 里没有 webapp 段时 9219 根本不会被监听。
 # ruamel 只在 PM 环境里（tools/python 直接跑 YAML 会 ModuleNotFoundError），所以读配置
 # 用 stdlib 解析、写配置走官方 CLI；三处值都对就不碰文件。
-if [ "$DRY" != "1" ] && [ -x "$HERMES_BIN" ]; then
+if [ -x "$HERMES_BIN" ]; then
     webapp_cfg=$("${PY_BIN:-$(command -v python3)}" - "$DATA_DIR/config.yaml" <<'PY'
 import re, sys, pathlib
 p = pathlib.Path(sys.argv[1])
@@ -343,7 +333,7 @@ fi
 
 # ---------------------------------------------------------------- 源码指向校验
 # 确认入口脚本 import 到的是本次安装的源码。
-if [ "$DRY" != "1" ] && [ -x "$PY_BIN" ]; then
+if [ -x "${PY_BIN:-}" ]; then
     CUR_SRC=$(PYTHONPATH="$SRC_DIR" "$PY_BIN" -c 'import hermes_cli,os;print(os.path.dirname(os.path.dirname(hermes_cli.__file__)))' 2>/dev/null || true)
     log "source -> ${CUR_SRC:-unknown}"
 fi

@@ -68,7 +68,7 @@ WRAP
 
 run_setup() {  # run_setup <沙箱> <install|upgrade> [额外环境变量...]
     local sb=$1 mode=$2; shift 2
-    env TRIM_APPDEST="$sb/app" TRIM_PKGHOME="$sb/home" TRIM_PKGVAR="$sb/var" TRIM_PKGETC="$sb/etc" \
+    env TRIM_APPDEST="$sb/app" TRIM_PKGHOME="$sb/home" TRIM_PKGVAR="$sb/var" \
         "$@" bash "$sb/app/scripts/setup-core.sh" "$mode" 2>&1
 }
 

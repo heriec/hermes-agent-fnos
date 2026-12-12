@@ -90,7 +90,7 @@ jobs:
           CDATE="$(git -C "$UPSTREAM" log -1 --format=%cI)"
           echo "package=$VER kernel=$KVER commit=$COMMIT"
           ./build.sh --from "$UPSTREAM" --in-place --version "$VER" --kernel-version "$KVER" \
-                     --commit "$COMMIT" --commit-date "$CDATE" --appname hermes-agent --port 9219
+                     --commit "$COMMIT" --commit-date "$CDATE" --port 9219
           md5sum hermes-agent-*.fpk
 
       - name: 包内自检（.git / 干净度 / 大小）

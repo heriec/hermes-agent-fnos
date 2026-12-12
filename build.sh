@@ -4,7 +4,7 @@
 #   ./build.sh --from /vol1/@apphome/hermes-agent/src --no-web   # 用本机已构建源码（会先复制，不改原目录）
 #   ./build.sh --tag 2026.10.30                                  # 克隆并构建前端（需网络）
 #
-# 可选: --appname <name> --version <pkgver> --kernel-version <tag> --port <port>
+# 可选: --version <pkgver> --kernel-version <tag> --port <port>
 #       --no-web  复用已建好的前端产物
 #       --in-place 直接在你给的源码目录上动手（默认先复制，避免删 tests/、改工作树）
 #
@@ -24,7 +24,7 @@ PKG="$WORK/pkg"
 SRC=""
 TAG=""
 DO_WEB=1
-APPNAME="hermes-agent"
+APPNAME="hermes-agent"   # 应用名固定：manifest 与 app/ui/config 里的 launch name 都按它写
 # 本地与 CI 共用 build.env 的默认值（版本号、加速前缀）；命令行参数仍然优先。
 # 注意：内核版本/commit 不从这里取——必须来自 --tag/--commit 或源码 .git，
 # 否则用旧源码打新包会把戳记写错。
@@ -40,7 +40,6 @@ while [ $# -gt 0 ]; do
         --from) SRC="$2"; shift 2 ;;
         --tag) TAG="$2"; shift 2 ;;
         --no-web) DO_WEB=0; shift ;;
-        --appname) APPNAME="$2"; shift 2 ;;
         --version) VERSION="$2"; shift 2 ;;
         --kernel-version) KERNEL_VERSION="$2"; shift 2 ;;
         --commit) COMMIT="$2"; shift 2 ;;

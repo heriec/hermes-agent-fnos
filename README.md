@@ -82,6 +82,13 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 服务由 fnOS 应用中心管理，也可用 `appcenter-cli stop|start hermes-agent` 重启。
 
+看门狗有两个可调环境变量（写进 `.env` 或服务环境即可）：
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `HERMES_WATCHDOG_LOG_MAX` | `20000000` | 单个日志超过这个字节数就切成 `.1`（20MB） |
+| `HERMES_REBUILD_RETRY` | `600` | 前端重建失败后，多少秒内不再重试 |
+
 ## 故障排查
 
 **Web 界面打不开**：看 `$PKGVAR/gateway.log`（搜 `Webapp`）和 `$PKGVAR/info.log`，确认 9219 在监听；界面由网关自带 Webapp 提供，渲染器在 `$PKGHOME/src/apps/desktop/dist-webapp`。
