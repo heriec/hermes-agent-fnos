@@ -227,9 +227,11 @@ PY
 # ---------------------------------------------------------------- 安装戳（版本溯源）
 # Hermes 的 get_version_info() 取 install-stamp.json → .git → unknown；pyproject 里是 0.0.0，
 # 不写戳 Web 界面会显示 unknown。
-# 用上游自带的 scripts/write_install_stamp.py 生成，updateMechanism 用 app-installer（应用中心装）。
+# 用上游自带的 scripts/write_install_stamp.py 生成。
+# updateMechanism 必须是 self：写成 app-installer 上游会认为"由安装器托管、不许自更新"，
+# 网页的「检查更新」直接报无法连接更新服务器。
 if [ -f "$SRC/scripts/write_install_stamp.py" ]; then
-    STAMP_ARGS=(--base-version "$KERNEL_VERSION" --distance 0 --update-mechanism app-installer --source fpk)
+    STAMP_ARGS=(--base-version "$KERNEL_VERSION" --distance 0 --update-mechanism self --source fpk)
     [ -n "$COMMIT" ] && STAMP_ARGS+=(--commit "$COMMIT")
     [ -n "$COMMIT_DATE" ] && STAMP_ARGS+=(--commit-date "$COMMIT_DATE")
     if ( cd "$SRC" && "$PYTHON" scripts/write_install_stamp.py \
@@ -262,7 +264,7 @@ d["baseVersion"] = ver
 d["displayVersion"] = ver
 d["source"] = "fpk"
 d["payload"] = "bootstrap"
-d["updateMechanism"] = "app-installer"
+d["updateMechanism"] = "self"
 d.setdefault("distance", 0)
 d["dirty"] = False
 p.write_text(json.dumps(d, indent=2) + "\n")
