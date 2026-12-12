@@ -40,6 +40,20 @@ wait_web() {
     return 1
 }
 
+# 上一次 `hermes update` 可能在 data 里留下“欠一次网关重启”的记账
+# （.local/state/hermes/gateway-locks/host-update-restart-*.json）。fnOS 重装
+# 是整份铺源码 + main 亲自拉起网关，没走 Hermes 的 restart 记账路径，于是每个
+# CLI 命令都会提示“网关可能在跑旧代码”。脚本只在记录的 sha 与当前源码一致时销账。
+discharge_update_debt() {
+    local helper="$APP_DIR/scripts/discharge-update-debt.py"
+    [ -f "$helper" ] || return 0
+    [ -x "${PY_BIN:-}" ] || return 0
+    PYTHONPATH="$SRC_DIR" "$PY_BIN" "$helper" "$SRC_DIR" 2>&1 | while IFS= read -r line; do
+        log "$line"
+    done
+    return 0
+}
+
 do_start() {
     [ -x "$HERMES_BIN" ] || die "未找到 $HERMES_BIN，请先安装内核"
     [ -x "${PY_BIN:-}" ] || die "未找到运行解释器（$DATA_DIR/tools/python-3.14* 缺失），执行 hermes pm install 或重装应用"
@@ -50,6 +64,7 @@ do_start() {
 
     if wait_web; then
         log "started: web http://<nas>:${WEB_PORT}/ gateway pid=$(read_pid "$GATEWAY_PID")"
+        discharge_update_debt
         return 0
     fi
     # 起不来要让应用中心看见，而不是只留一行日志
