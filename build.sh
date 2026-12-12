@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
         --commit-date) COMMIT_DATE="$2"; shift 2 ;;
         --port) PORT="$2"; shift 2 ;;
         --in-place) IN_PLACE=1; shift ;;
-        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
         *) echo "unknown arg: $1" >&2; exit 2 ;;
     esac
 done
@@ -89,7 +89,6 @@ if [ "$DO_WEB" = 1 ]; then
     [ -f "$SRC/ui-tui/dist/entry.js" ] || { echo "ui-tui dist missing"; exit 1; }
     echo ">>> build webapp"
     ( cd "$SRC" && node apps/desktop/scripts/build-webapp.mjs )
-    [ -f "$SRC/apps/desktop/dist-webapp/index.html" ] || { echo "webapp dist missing"; exit 1; }
 fi
 # 网页界面由网关自带 Webapp 托管，渲染器必须在包里，否则装完 9219 没界面
 [ -f "$SRC/apps/desktop/dist-webapp/index.html" ] || {

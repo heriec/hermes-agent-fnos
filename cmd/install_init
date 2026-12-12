@@ -1,12 +1,7 @@
 #!/bin/bash
 # 安装前：停掉本应用残留进程，释放端口与文件句柄。
 D=$(cd "$(dirname "$0")" && pwd)
-LIB="$D/../scripts/lib.sh"
-[ -f "$LIB" ] || LIB="${TRIM_APPDEST:-$D/../target}/scripts/lib.sh"
-set -u
-. "$LIB" || { echo "lib.sh 加载失败: $LIB" >&2; exit 1; }
-[ -n "${HOME_DIR:-}" ] && [ -n "${VAR_DIR:-}" ] && [ -n "${DATA_DIR:-}" ] \
-    || { echo "路径变量缺失（HOME_DIR/VAR_DIR/DATA_DIR）" >&2; exit 1; }
+. "$D/_lib.sh"
 LOG_TAG=install_init
 
 stop_all

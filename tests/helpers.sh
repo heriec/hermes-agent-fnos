@@ -72,6 +72,24 @@ run_setup() {  # run_setup <沙箱> <install|upgrade> [额外环境变量...]
         "$@" bash "$sb/app/scripts/setup-core.sh" "$mode" 2>&1
 }
 
+# 造一个最小内核源码仓库（watchdog / rebuild-dist 的用例都用它）
+seed_kernel_src() {  # seed_kernel_src <目录> [提交信息]
+    local dir=$1 msg=${2:-kernel}
+    mkdir -p "$dir"
+    touch "$dir/pyproject.toml"
+    git_init_commit "$dir" "$msg"
+}
+
+# 等到文件出现（最多 timeout 秒），用于看门狗这类异步行为
+wait_for_file() {  # wait_for_file <文件> [超时秒数]
+    local f=$1 limit=${2:-10} i=0
+    while [ "$i" -lt "$limit" ]; do
+        [ -s "$f" ] && return 0
+        sleep 0.5; i=$((i + 1))
+    done
+    return 1
+}
+
 # 校验 .env 里的 scrypt 哈希能否用给定密码通过
 password_matches() {  # password_matches <env文件> <密码>
     python3 - "$1" "$2" <<'PY'

@@ -6,7 +6,7 @@ SB=$(new_sandbox uninstall)
 seed_app "$SB" git
 mkdir -p "$SB/home/src/app" "$SB/home/data/sessions"
 echo keep > "$SB/home/data/sessions/keep.txt"
-cp "$REPO/cmd/uninstall_callback" "$SB/app/uninstall_callback"
+cp "$REPO/cmd/uninstall_callback" "$REPO/cmd/_lib.sh" "$SB/app/"
 chmod +x "$SB/app/uninstall_callback"
 
 env TRIM_APPDEST="$SB/app" TRIM_PKGHOME="$SB/home" TRIM_PKGVAR="$SB/var" \

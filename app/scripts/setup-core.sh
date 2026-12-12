@@ -183,7 +183,10 @@ pm_run() {
 }
 if pm_run install --without agent-browser --without cua-driver; then
     log "pm sync ok"
-    pm_run gc && log "pm gc ok" || log "pm gc skipped"
+    # gc 会回收没有租约的旧环境；只在新装时做，升级没必要多等这几十秒
+    if [ "$MODE" = "install" ]; then
+        pm_run gc && log "pm gc ok" || log "pm gc skipped"
+    fi
 else
     log "WARNING: pm install 失败（依赖缺失；网页更新也会报 NoCommittedEnvironment）"
     [ -n "${TRIM_TEMP_LOGFILE:-}" ] && echo "依赖安装失败，请检查网络后重启应用，或执行 hermes pm install" > "$TRIM_TEMP_LOGFILE" 2>/dev/null
@@ -362,10 +365,17 @@ fi
 # 正常安装是 package 用户跑的，属主本来就对。全量 chown/chmod 要扫几万个文件
 # （installs/ 82k + tools/ 11k），只有确实被 root 动过时才做。
 if [ -n "${TRIM_USERNAME:-}" ]; then
+    want_uid=$(id -u "$TRIM_USERNAME" 2>/dev/null || true)
     needs_owner_fix=0
-    for p in "$APP_DIR" "$HOME_DIR" "$SRC_DIR" "$DATA_DIR" "$VAR_DIR"; do
+    # 顶层目录 + 几个关键文件都要看：以前用 root 跑过 pm 时，被改的往往是深层文件，
+    # 只查顶层会漏判，之后运行期才报 install state is not writable。
+    for p in "$APP_DIR" "$HOME_DIR" "$SRC_DIR" "$DATA_DIR" "$VAR_DIR" \
+             "$DATA_DIR/.env" "$DATA_DIR/config.yaml" "$DATA_DIR/state.db" \
+             "$SRC_DIR/install-stamp.json" "$HOME_DIR/bin/hermes"; do
         [ -e "$p" ] || continue
-        [ "$(stat -c %U "$p" 2>/dev/null)" = "$TRIM_USERNAME" ] || needs_owner_fix=1
+        if [ -z "$want_uid" ] || [ "$(stat -c %u "$p" 2>/dev/null || echo '')" != "$want_uid" ]; then
+            needs_owner_fix=1
+        fi
     done
     if [ "$needs_owner_fix" = "0" ]; then
         log "属主正常，跳过全量 chown/chmod"

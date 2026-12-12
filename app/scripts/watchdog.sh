@@ -50,7 +50,13 @@ while [ -f "$WATCHDOG_PID" ] && [ "$(read_pid "$WATCHDOG_PID")" = "$$" ]; do
     fi
 
     # 源码与 dist 不同步（hermes update 之后）→ 后台重建，旧 dist 继续服务
-    cur_head=$(git -c "safe.directory=$SRC_DIR" -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)
+    # 每 10 轮才查一次 git：源码变更不紧急，没必要每 30 秒 spawn 两个 git 进程
+    round=$(( ${round:-0} + 1 ))
+    if [ $(( round % 10 )) -eq 1 ]; then
+        cur_head=$(git -c "safe.directory=$SRC_DIR" -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)
+    else
+        cur_head=${cur_head:-}
+    fi
     if [ -n "$cur_head" ] && [ "$cur_head" != "$(cat "$DIST_MARK" 2>/dev/null)" ] \
        && [ -x "$APP_DIR/scripts/rebuild-dist.sh" ]; then
         last_fail=$(cat "$VAR_DIR/.rebuild_last_fail" 2>/dev/null || echo 0)

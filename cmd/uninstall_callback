@@ -2,21 +2,19 @@
 # 卸载后：删程序、留数据。
 # 程序（src / python / bin）占约 1G，重装时能重新铺；data/（配置、会话、记忆、PM 依赖）保留。
 D=$(cd "$(dirname "$0")" && pwd)
-LIB="$D/../scripts/lib.sh"
-[ -f "$LIB" ] || LIB="${TRIM_APPDEST:-$D/../target}/scripts/lib.sh"
-set -u
-. "$LIB" || { echo "lib.sh 加载失败: $LIB" >&2; exit 1; }
-[ -n "${HOME_DIR:-}" ] && [ -n "${VAR_DIR:-}" ] && [ -n "${DATA_DIR:-}" ] \
-    || { echo "路径变量缺失（HOME_DIR/VAR_DIR/DATA_DIR）" >&2; exit 1; }
+. "$D/_lib.sh"
 LOG_TAG=uninstall_callback
 
 rm -f "$VAR_DIR"/*.pid 2>/dev/null || true
 
+# 只对最大的 src 统计一次大小（其余目录很小，不值得再扫一遍树）
 freed=0
+if [ -d "$SRC_DIR" ]; then
+    freed=$(du -sm "$SRC_DIR" 2>/dev/null | awk '{print $1}')
+    freed=${freed:-0}
+fi
 for p in "$SRC_DIR" "$HOME_DIR/python" "$HOME_DIR/bin" "$HOME_DIR/.package-version"; do
-    [ -e "$p" ] || continue
-    sz=$(du -sm "$p" 2>/dev/null | awk '{print $1}')
-    rm -rf "$p" 2>/dev/null && freed=$((freed + ${sz:-0}))
+    rm -rf "$p" 2>/dev/null || true
 done
-log "uninstall_callback done: 清掉程序约 ${freed}M，用户数据保留在 $DATA_DIR"
+log "uninstall_callback done: 清掉程序约 ${freed}M（+ python/bin），用户数据保留在 $DATA_DIR"
 exit 0

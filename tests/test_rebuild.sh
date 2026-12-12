@@ -5,10 +5,8 @@
 SB=$(new_sandbox rebuild)
 seed_app "$SB" git
 cp "$REPO/app/scripts/rebuild-dist.sh" "$SB/app/scripts/"
-mkdir -p "$SB/home/src" "$SB/home/data"
-touch "$SB/home/src/pyproject.toml"
-git_init_commit "$SB/home/src" kernel >/dev/null 2>&1
-HEAD=$(git -C "$SB/home/src" rev-parse HEAD)
+mkdir -p "$SB/home/data"
+HEAD=$(seed_kernel_src "$SB/home/src")
 
 run_rebuild() {
     env TRIM_APPDEST="$SB/app" TRIM_PKGHOME="$SB/home" TRIM_PKGVAR="$SB/var" \

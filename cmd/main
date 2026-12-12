@@ -3,17 +3,12 @@
 # 网页界面由 gateway 自带的 Webapp 托管，不另有前端进程。
 
 D=$(cd "$(dirname "$0")" && pwd)
-LIB="$D/../scripts/lib.sh"
-[ -f "$LIB" ] || LIB="${TRIM_APPDEST:-$D/../target}/scripts/lib.sh"
-set -u
-. "$LIB" || { echo "lib.sh 加载失败: $LIB" >&2; exit 1; }
-[ -n "${HOME_DIR:-}" ] && [ -n "${VAR_DIR:-}" ] && [ -n "${DATA_DIR:-}" ] \
-    || { echo "路径变量缺失（HOME_DIR/VAR_DIR/DATA_DIR）" >&2; exit 1; }
+. "$D/_lib.sh"
 LOG_TAG=main
 
 export HOME="$DATA_DIR"
 export HERMES_HOME="$DATA_DIR"
-export PATH="${GIT_BIN_DIR:+$GIT_BIN_DIR:}$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="$GIT_BIN_PREFIX$HOME_DIR/bin:/usr/local/bin:/usr/bin:/bin"
 export PYTHONUNBUFFERED=1
 
 start_gateway() {

@@ -86,6 +86,8 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 **Web 界面打不开**：看 `$PKGVAR/gateway.log`（搜 `Webapp`）和 `$PKGVAR/info.log`，确认 9219 在监听；界面由网关自带 Webapp 提供，渲染器在 `$PKGHOME/src/apps/desktop/dist-webapp`。
 
+**改了网页端口**：允许改（`webapp.port`），网关和看门狗都会跟着新端口走；但应用中心图标的入口是打包时写死的 9219，改了之后请用 `http://<NAS 地址>:<新端口>` 直接访问。
+
 **网页是登录页但没有密码**：Web 登录是 fail-closed——`.env` 里没有 `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH` 时网关不会把网页敞开，而是压根不监听 9219。重装应用（向导里重设密码）或在 `$PKGVAR/info.log` 里找安装期生成的随机密码。
 
 **忘记 Web 密码**：密码只存哈希，改不回来，只能重设。先删掉 `$PKGHOME/data/.env` 里 `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`、`HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH`、`HERMES_DASHBOARD_BASIC_AUTH_SECRET` 三行（环境变量优先于 config.yaml，不删掉会盖住新密码），然后用管理员账号执行 `$H/bin/hermes webapp password` 重设，最后重启应用。
@@ -112,10 +114,11 @@ CI 在 GitHub Actions 里完成（`.github/workflows/build-fpk.yml`），打 `v*
 
 ```bash
 ./build.sh --tag <上游 tag>               # 克隆并构建前端（需要 node + 网络）
-./build.sh --from <已有源码目录> --no-web   # 用现成产物
+./build.sh --from <已有源码目录> --no-web   # 用现成产物（默认先复制源码，不改原目录）
+./build.sh --from <目录> --in-place        # 直接在给定目录上动手（CI 用，一次性构建机才用）
 ```
 
-版本号、内核 commit、git 加速前缀在 `build.env` 配置。
+版本号、git 加速前缀读 `build.env`（命令行参数优先）；内核版本与 commit 只来自 `--tag`/`--commit` 或源码的 `.git`。
 
 ## 仓库结构
 
