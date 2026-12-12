@@ -1,12 +1,6 @@
 #!/bin/bash
-# cmd/* 共用前导：定位并加载 lib.sh，校验关键路径。
-# 用法：在各生命周期脚本第一行逻辑处 `. "$(dirname "$0")/_lib.sh"`，
-# 之后自己设 LOG_TAG。本文件不是 fnOS 生命周期入口，只被 source。
-#
-# 为什么先找 "$D/lib.sh"：fnOS 升级时先跑解包目录里的钩子
-# （/vol1/appcenter-downloads/.manual-install-*/payload/cmd/），那一刻应用自己的
-# scripts/ 可能已被移走或还没铺开。所以打包时把 scripts/lib.sh 复制一份成
-# cmd/lib.sh，钩子永远能就地拿到，不依赖安装目录的当前状态。
+# cmd/* 共用前导。先加载同目录的 lib.sh（打包时复制进来的那份）：fnOS 在 payload
+# 目录先跑钩子，那里没有 scripts/，不能依赖安装目录的状态。
 D=$(cd "$(dirname "${BASH_SOURCE[1]:-$0}")" && pwd)
 LIB=""
 for c in "$D/lib.sh" \

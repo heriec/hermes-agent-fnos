@@ -283,8 +283,7 @@ PY
 
 chmod +x "$PKG"/cmd/* "$PKG"/app/scripts/*.sh
 
-# 钩子在 fnOS 的 payload 目录里执行，那时安装目录的 scripts/ 可能已经不在。
-# 把 lib.sh 复制一份进 cmd/，_lib.sh 优先加载它，钩子就不再依赖安装目录状态。
+# 钩子在 payload 目录里跑（那里没有 scripts/）：复制一份 lib.sh 给它们用
 cp -f "$PKG/app/scripts/lib.sh" "$PKG/cmd/lib.sh"
 [ -s "$PKG/cmd/lib.sh" ] || { echo "ERROR: cmd/lib.sh 缺失，钩子会加载失败" >&2; exit 1; }
 
