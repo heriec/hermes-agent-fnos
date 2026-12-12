@@ -34,6 +34,12 @@ jobs:
         with:
           node-version: "26"   # ui-tui 的 engines 要求 node>=26（npm 需 <11.10 或 >=11.17）
 
+      - name: pnpm
+        # Webapp 渲染器（apps/desktop/dist-webapp）用 pnpm 构建，版本对齐上游 pm/lock.json
+        run: |
+          npm i -g pnpm@12.15.0
+          pnpm -v
+
       - uses: astral-sh/setup-uv@v5
 
       - name: 准备 python314
@@ -107,7 +113,7 @@ jobs:
           echo "HEAD=$(git rev-parse --short HEAD) branch=$(git branch --show-current)"
           echo "dirty=$(git status --porcelain | wc -l)"
           echo "gitdir=$(du -sh .git | cut -f1) worktree=$(du -sh --exclude=.git . | cut -f1)"
-          echo "web_dist=$(ls hermes_cli/web_dist/index.html 2>/dev/null || echo MISSING)"
+          echo "webapp_dist=$(ls apps/desktop/dist-webapp/index.html 2>/dev/null || echo MISSING)"
           echo "tui_dist=$(ls ui-tui/dist/entry.js 2>/dev/null || echo MISSING)"
           [ -d .git ] || { echo "FAIL: 包内无 .git"; exit 1; }
           echo "accel=$(git config --get url.https://gh-proxy.com/https://github.com/.insteadof || echo NONE)"
@@ -117,7 +123,7 @@ jobs:
           [ -f install-stamp.json ] || { echo "FAIL: 缺 install-stamp.json"; exit 1; }
           [ -x ../scripts/rebuild-dist.sh ] || { echo "FAIL: 缺 scripts/rebuild-dist.sh（更新后重建钩子）"; exit 1; }
           [ -d apps/shared ] || { echo "FAIL: 缺 apps/shared（本机重建必需）"; exit 1; }
-          [ -s hermes_cli/web_dist/index.html ] || { echo "FAIL: 缺 web_dist"; exit 1; }
+          [ -s apps/desktop/dist-webapp/index.html ] || { echo "FAIL: 缺 dist-webapp（网页界面）"; exit 1; }
           [ -s ui-tui/dist/entry.js ] || { echo "FAIL: 缺 ui-tui dist"; exit 1; }
 
       - uses: actions/upload-artifact@v4

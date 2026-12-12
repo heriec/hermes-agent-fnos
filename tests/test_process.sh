@@ -25,9 +25,9 @@ assert_eq "从 cmd/ 直接调用也能找到 target" "$out" "$SB/app/target"
 echo "== pid 复用保护 =="
 sleep 300 & FOREIGN=$!
 sleep 300 & MAIN_PROC=$!
-echo "$FOREIGN" > "$SB/var/dashboard.pid"
+echo "$FOREIGN" > "$SB/var/stale.pid"
 env TRIM_APPDEST="$SB/app/target" TRIM_PKGHOME="$SB/home" TRIM_PKGVAR="$SB/var" \
-    bash -c ". '$SB/app/target/scripts/lib.sh'; LOG_TAG=t; stop_pid_file '$SB/var/dashboard.pid'" >/dev/null 2>&1
+    bash -c ". '$SB/app/target/scripts/lib.sh'; LOG_TAG=t; stop_pid_file '$SB/var/stale.pid'" >/dev/null 2>&1
 kill -0 "$FOREIGN" 2>/dev/null && ok "外来进程没被杀" || bad "外来进程没被杀"
 kill "$FOREIGN" 2>/dev/null
 
