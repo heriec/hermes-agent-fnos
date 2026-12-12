@@ -62,4 +62,12 @@ assert_eq "哈希只有一行" \
     "$(grep -c '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=' "$SB2/home/data/.env")" "1"
 rm -rf "$SB2"
 
+echo "== webapp 配置已正确时不动 config.yaml =="
+printf 'webapp:\n  enabled: true   # 已开启\n  host: 0.0.0.0\n  port: 9219\n' > "$SB/home/data/config.yaml"
+: > "$SB/var/info.log"
+run_setup "$SB" upgrade >/dev/null
+grep -q "webapp 配置就绪" "$SB/var/info.log" && ok "判定为已就绪" || bad "判定为已就绪"
+[ -f "$SB/home/data/config.yaml.bak-webapp" ] && bad "不该生成备份" || ok "没动文件（无备份）"
+assert_eq "config.yaml 原样" "$(head -1 "$SB/home/data/config.yaml")" "webapp:"
+
 done_

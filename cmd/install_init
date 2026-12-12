@@ -7,6 +7,5 @@ LIB="$D/../scripts/lib.sh"
 LOG_TAG=install_init
 
 stop_all
-rm -f "$VAR_DIR"/*.pid 2>/dev/null || true
 log "install_init done"
 exit 0

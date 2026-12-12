@@ -152,9 +152,18 @@ if [ -d "$PKG/app/src/.git" ]; then
 fi
 
 # ---------------------------------------------------------------- manifest / 版本
+# 仓库里的 manifest 是模板（版本/端口/checksum 都是占位值），build.sh 在打包副本上覆盖。
+# 占位符被改掉说明模板被手工改过，直接停，避免打出带脏值的包。
+grep -q '^checksum[[:space:]]*= *CHECKSUM_PLACEHOLDER' "$PKG/manifest" || {
+    echo "ERROR: manifest 的 checksum 不是占位符（仓库模板被改过？）" >&2; exit 1; }
 sed -i -E "s/^appname[[:space:]]*=.*/appname               = $APPNAME/; s/^version[[:space:]]*=.*/version               = $VERSION/; s/^service_port[[:space:]]*=.*/service_port          = $PORT/; s/^desktop_applaunchname[[:space:]]*=.*/desktop_applaunchname = $APPNAME.Application/" "$PKG/manifest"
 sed -i -E "s/\"port\": *\"[0-9]+\"/\"port\": \"$PORT\"/" "$PKG/app/ui/config"
 echo "$PORT" > "$PKG/app/config/web_port"
+# 端口写在三处（manifest / ui 入口 / web_port），必须一致，否则应用中心入口和网关监听对不上
+[ "$(cat "$PKG/app/config/web_port")" = "$PORT" ] \
+    && grep -q "\"port\": \"$PORT\"" "$PKG/app/ui/config" \
+    && grep -q "^service_port *\(= *\|: *\)$PORT$" "$PKG/manifest" || {
+    echo "ERROR: 端口未同步（manifest / app/ui/config / config/web_port 应都是 $PORT）" >&2; exit 1; }
 
 if [ -z "$KERNEL_VERSION" ]; then KERNEL_VERSION="${TAG:-}"; fi
 if [ -z "$KERNEL_VERSION" ] && [ -d "$SRC/.git" ]; then
@@ -183,9 +192,6 @@ printf 'HERMES_VERSION=%s\n' "$KERNEL_VERSION" > "$PKG/app/config/bootstrap/herm
     printf 'PKG_VERSION=%s\n' "$VERSION"
     printf 'PKG_COMMIT=%s\n' "$COMMIT"
 } > "$PKG/app/config/bootstrap/package-version.env"
-if [ -n "$COMMIT" ]; then
-    printf '%s\n' "$COMMIT" > "$PKG/app/config/bootstrap/hermes-commit"
-fi
 echo ">>> kernel=$KERNEL_VERSION package=$VERSION appname=$APPNAME port=$PORT"
 
 # ---------------------------------------------------------------- 安装戳（版本溯源）
@@ -269,4 +275,10 @@ GOT=$(sed -n 's/^checksum[[:space:]]*=[[:space:]]*//p' "$X/manifest" | tr -d '\r
 [ "$SUM" = "$SUM2" ] && [ "$SUM" = "$GOT" ] || {
     echo "自检失败: 计算=$SUM 归档内=$SUM2 manifest=$GOT" >&2; exit 1; }
 echo ">>> checksum OK: $SUM"
+# 收尾：打包工作区（含 2GB+ 的 python/源码副本）不再需要，清掉；旧 fpk 只留最新的
+rm -rf "$WORK"
+while IFS= read -r old; do
+    [ "$old" = "$FPK" ] && continue
+    rm -f "$old" && echo ">>> 清理旧包: $(basename "$old")"
+done < <(ls -1t "$ROOT/$APPNAME"-*.fpk 2>/dev/null | tail -n +2)
 echo ">>> done: $FPK ($(du -h "$FPK" | cut -f1))"

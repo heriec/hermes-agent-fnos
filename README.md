@@ -19,7 +19,7 @@ https://gh-proxy.com/https://github.com/heriec/hermes-agent-fnos/releases/downlo
 3. 安装向导里设置 Web 界面的用户名和密码（不是飞牛账号，密码只存 scrypt 哈希）。
 4. 安装完成后从桌面图标或 `http://<NAS 地址>:9219` 打开，登录后配置模型与消息渠道。
 
-要求：fnOS 0.9.0 及以上、x86_64；安装过程需要联网（下载 CPython、Python 依赖与 node/ffmpeg 等工具链，约 1.7 GB）。
+要求：fnOS 0.9.0 及以上、x86_64；安装过程需要联网（PM 拉 Python 依赖与 node/ffmpeg 等工具链，视版本数百 MB 到 1 GB+）。
 
 ## 更新
 
@@ -83,6 +83,8 @@ $H/bin/hermes pm doctor        # 依赖体检
 ## 故障排查
 
 **Web 界面打不开**：看 `$PKGVAR/gateway.log`（搜 `Webapp`）和 `$PKGVAR/info.log`，确认 9219 在监听；界面由网关自带 Webapp 提供，渲染器在 `$PKGHOME/src/apps/desktop/dist-webapp`。
+
+**网页是登录页但没有密码**：Web 登录是 fail-closed——`.env` 里没有 `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH` 时网关不会把网页敞开，而是压根不监听 9219。重装应用（向导里重设密码）或在 `$PKGVAR/info.log` 里找安装期生成的随机密码。
 
 **日志出现 `install state is not writable by this user`**：有人用 root 跑过 `hermes pm`，属主被改。重装应用即可（安装流程会重新 chown）。
 

@@ -87,6 +87,9 @@ if [ "$SELF_UPDATED" = "1" ]; then
     log "keep self-updated source (HEAD ${cur_head:0:10} ahead of pkg ${PKG_COMMIT:0:10}), skip source sync"
     echo "$PKG_MARK" > "$MARK"
 elif [ ! -f "$SRC_DIR/pyproject.toml" ] || [ "$(cat "$MARK" 2>/dev/null)" != "$PKG_MARK" ]; then
+    if [ -d "$SRC_DIR/.git" ] && [ -n "${cur_head:-}" ] && [ "$cur_head" != "$PKG_COMMIT" ]; then
+        log "本地 HEAD ${cur_head:0:10} 不是包内 commit ${PKG_COMMIT:0:10} 的后代 → 以包为准重铺源码"
+    fi
     log "syncing source: $PKG_SRC_LOCAL -> $SRC_DIR (pkg=$PKG_MARK, prev=$(cat "$MARK" 2>/dev/null || echo none))"
     mkdir -p "$SRC_DIR"
     find "$SRC_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
@@ -255,21 +258,40 @@ print("scrypt$16384$8$1$%s$%s" % (base64.b64encode(salt).decode(), base64.b64enc
 fi
 
 # ================================================================= webapp 开关
-# 网页控制台 = 网关自带 Webapp：config.yaml 里没有 webapp 段时 9219 根本不会被监听，
-# 全新安装会中招。注意 ruamel 只在 PM 环境里（tools/python 直接跑 YAML 会 ModuleNotFoundError），
-# 所以这里走官方 CLI，并且只在值不对时才写。
+# 网页控制台 = 网关自带 Webapp：config.yaml 里没有 webapp 段时 9219 根本不会被监听。
+# ruamel 只在 PM 环境里（tools/python 直接跑 YAML 会 ModuleNotFoundError），所以读配置
+# 用 stdlib 解析、写配置走官方 CLI；三处值都对就不碰文件。
 if [ "$DRY" != "1" ] && [ -x "$HERMES_BIN" ]; then
-    cfg_ok=1
-    [ "$("$HERMES_BIN" config get webapp.enabled 2>/dev/null | tail -1)" = "true" ] || cfg_ok=0
-    [ "$("$HERMES_BIN" config get webapp.host 2>/dev/null | tail -1)" = "0.0.0.0" ] || cfg_ok=0
-    [ "$("$HERMES_BIN" config get webapp.port 2>/dev/null | tail -1)" = "$WEB_PORT" ] || cfg_ok=0
-    if [ "$cfg_ok" = "1" ]; then
+    webapp_cfg=$("${PY_BIN:-$(command -v python3)}" - "$DATA_DIR/config.yaml" <<'PY'
+import re, sys, pathlib
+p = pathlib.Path(sys.argv[1])
+if not p.is_file():
+    raise SystemExit(0)
+inb = False
+for line in p.read_text(encoding="utf-8").splitlines():
+    if re.match(r"^webapp:\s*(#.*)?$", line):
+        inb = True
+        continue
+    if inb and re.match(r"^\S", line):
+        break
+    if inb:
+        m = re.match(r"^\s+(enabled|host|port):\s*(.*?)\s*(?:#.*)?$", line)
+        if m:
+            print(f"{m.group(1)}={m.group(2).strip(chr(39) + chr(34))}")
+PY
+)
+    want_enabled=$(printf '%s\n' "$webapp_cfg" | sed -n 's/^enabled=//p')
+    want_host=$(printf '%s\n' "$webapp_cfg" | sed -n 's/^host=//p')
+    want_port=$(printf '%s\n' "$webapp_cfg" | sed -n 's/^port=//p')
+    if [ "$want_enabled" = "true" ] && [ "$want_host" = "0.0.0.0" ] && [ "$want_port" = "$WEB_PORT" ]; then
         log "webapp 配置就绪（enabled=true host=0.0.0.0 port=$WEB_PORT）"
     else
         [ -f "$DATA_DIR/config.yaml" ] && cp -a "$DATA_DIR/config.yaml" "$DATA_DIR/config.yaml.bak-webapp" 2>/dev/null || true
-        if "$HERMES_BIN" config set webapp.enabled true >>"$LOG_FILE" 2>&1 \
-           && "$HERMES_BIN" config set webapp.host 0.0.0.0 >>"$LOG_FILE" 2>&1 \
-           && "$HERMES_BIN" config set webapp.port "$WEB_PORT" >>"$LOG_FILE" 2>&1; then
+        cfg_written=1
+        [ "$want_enabled" = "true" ] || { "$HERMES_BIN" config set webapp.enabled true >>"$LOG_FILE" 2>&1 || cfg_written=0; }
+        [ "$want_host" = "0.0.0.0" ] || { "$HERMES_BIN" config set webapp.host 0.0.0.0 >>"$LOG_FILE" 2>&1 || cfg_written=0; }
+        [ "$want_port" = "$WEB_PORT" ] || { "$HERMES_BIN" config set webapp.port "$WEB_PORT" >>"$LOG_FILE" 2>&1 || cfg_written=0; }
+        if [ "$cfg_written" = "1" ]; then
             log "webapp 配置已写入（enabled=true host=0.0.0.0 port=$WEB_PORT）"
         else
             log "WARNING: webapp 配置写入失败——网页可能打不开，手动执行 hermes config set webapp.enabled true"
@@ -298,21 +320,30 @@ if [ -d "$SRC_DIR/.git" ] && [ -n "$PKG_COMMIT" ]; then
 fi
 
 # ---------------------------------------------------------------- 权限
+# 正常安装是 package 用户跑的，属主本来就对。全量 chown/chmod 要扫几万个文件
+# （installs/ 82k + tools/ 11k），只有确实被 root 动过时才做。
 if [ -n "${TRIM_USERNAME:-}" ]; then
-    chown -R "$TRIM_USERNAME:$TRIM_USERNAME" "$APP_DIR" 2>>"$LOG_FILE" || log "WARNING: chown app dir failed"
-    chown -R "$TRIM_USERNAME:$TRIM_USERNAME" "$HOME_DIR" 2>>"$LOG_FILE" || log "WARNING: chown home failed"
-    chown -R "$TRIM_USERNAME:$TRIM_USERNAME" "$VAR_DIR" 2>>"$LOG_FILE" || log "WARNING: chown var failed"
-    chmod 775 "$APP_DIR" 2>/dev/null || true
-    # 只收紧应用自己写的数据；tools/ 与 installs/ 是 PM 管的（几万个文件），
-    # 属主已由上面的 chown -R 修好，这里再递归一遍纯属白等。
-    for d in "$DATA_DIR"/*; do
-        case "$d" in
-            "$DATA_DIR/tools"|"$DATA_DIR/installs"|"$DATA_DIR/cache") continue ;;
-        esac
-        chmod -R 750 "$d" 2>/dev/null || true
+    needs_owner_fix=0
+    for p in "$APP_DIR" "$HOME_DIR" "$SRC_DIR" "$DATA_DIR" "$VAR_DIR"; do
+        [ -e "$p" ] || continue
+        [ "$(stat -c %U "$p" 2>/dev/null)" = "$TRIM_USERNAME" ] || needs_owner_fix=1
     done
+    if [ "$needs_owner_fix" = "0" ]; then
+        log "属主正常，跳过全量 chown/chmod"
+    else
+        log "属主需要修复（有 root 写过的路径），全量 chown"
+        chown -R "$TRIM_USERNAME:$TRIM_USERNAME" "$APP_DIR" "$HOME_DIR" "$VAR_DIR" 2>>"$LOG_FILE" \
+            || log "WARNING: chown failed"
+        for d in "$DATA_DIR"/*; do
+            case "$d" in
+                "$DATA_DIR/tools"|"$DATA_DIR/installs"|"$DATA_DIR/cache") continue ;;
+            esac
+            chmod -R 750 "$d" 2>/dev/null || true
+        done
+    fi
+    chmod 775 "$APP_DIR" 2>/dev/null || true
     chmod 750 "$DATA_DIR" 2>/dev/null || true
-    chmod 600 "$DATA_DIR/.env" 2>/dev/null || true   # 上面会不会放宽先不管，凭据文件固定 600
+    chmod 600 "$DATA_DIR/.env" 2>/dev/null || true   # 凭据文件固定 600
 else
     log "TRIM_USERNAME 为空，跳过权限修复"
 fi
