@@ -136,3 +136,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: hermes-agent-*.fpk
+          generate_release_notes: true
