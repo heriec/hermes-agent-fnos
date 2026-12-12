@@ -283,10 +283,6 @@ PY
 
 chmod +x "$PKG"/cmd/* "$PKG"/app/scripts/*.sh
 
-# 打包前清掉字节码：本地跑过 py_compile/测试会留下 __pycache__，进包就是垃圾
-find "$PKG/app" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
-find "$PKG/app" -name "*.pyc" -delete 2>/dev/null || true
-
 # 钩子在 fnOS 的 payload 目录里执行，那时安装目录的 scripts/ 可能已经不在。
 # 把 lib.sh 复制一份进 cmd/，_lib.sh 优先加载它，钩子就不再依赖安装目录状态。
 cp -f "$PKG/app/scripts/lib.sh" "$PKG/cmd/lib.sh"
