@@ -9,7 +9,7 @@
 
 ## 安装
 
-1. 到 [Releases](https://github.com/heriec/hermes-agent-fnos/releases) 下载最新版 `hermes-agent-<版本>.fpk`。国内可用加速前缀：
+1. 拿包：打 `v*` tag 时 CI 会构建并挂到 [Releases](https://github.com/heriec/hermes-agent-fnos/releases)；也可以本地 `./build.sh` 自己打。国内下载可用加速前缀：
 
 ```
 https://gh-proxy.com/https://github.com/heriec/hermes-agent-fnos/releases/download/v<版本>/hermes-agent-<版本>.fpk
@@ -24,6 +24,8 @@ https://gh-proxy.com/https://github.com/heriec/hermes-agent-fnos/releases/downlo
 ## 更新
 
 Web 界面 → 设置 → 检查更新 → 更新 Hermes。流程是 `git fetch` 切到上游 stable → PM 同步依赖 → 重启服务 → 后台重建前端资源，不需要重装应用包。
+
+「检查更新」比较的是 stable 通道（最新 release）：main 上的未发版提交不会提示有更新。
 
 - 国内网络：包内 git 已配 `gh-proxy.com` 加速前缀，拉取上游不需要代理。不想要可删掉 `$PKGHOME/src/.git/config` 里对应的 `insteadOf`。
 - gateway 在更新后 30 秒内由看门狗拉起，Web 界面自动恢复。
@@ -43,6 +45,7 @@ $PKGVAR  = /vol1/@appdata/hermes-agent
 | `$PKGHOME/python/` | 包内 CPython 3.14（只在装包时用来启动 PM，不参与运行） |
 | `$PKGHOME/data/tools/` | PM 装的 CPython 3.14 与 node/ffmpeg 等工具（运行服务用的就是这份 python） |
 | `$PKGHOME/data/installs/` | PM 管理的依赖环境（带租约，正在用的不会被回收） |
+| `$PKGHOME/data/logs/` | 网页动作日志：`hermes-update.log`、`gateway-restart.log` 等 |
 | `$PKGHOME/bin/hermes` | 启动入口 |
 | `$PKGVAR/` | 日志与 pid：`info.log`、`gateway.log`、`watchdog.log` |
 
@@ -101,7 +104,9 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 **日志出现 `install state is not writable by this user`**：有人用 root 跑过 `hermes pm`，属主被改。重装应用即可（安装流程会重新 chown）。
 
-**网页更新失败**：确认 `$PKGHOME/src/.git` 存在且工作树干净（`git -C $PKGHOME/src status --porcelain`），再看 `$PKGVAR/hermes-update.log`。
+**网页更新失败**：确认 `$PKGHOME/src/.git` 存在且工作树干净（`git -C $PKGHOME/src status --porcelain`），再看 `$PKGHOME/data/logs/hermes-update.log`。
+
+**网页显示无法连接更新服务器**：先看 `$PKGHOME/src/install-stamp.json` 的 `updateMechanism` 是不是 `self`。写成 `app-installer` 时上游会认为"由安装器托管、禁止自更新"，界面只报连接失败，不是网络问题。
 
 **依赖损坏**：`$H/bin/hermes pm repair`，然后重启应用。
 
@@ -111,7 +116,7 @@ $H/bin/hermes pm doctor        # 依赖体检
 bash tests/run.sh
 ```
 
-覆盖安装/升级的关键判断：源码三分支（首次铺、同版本跳过、包内 commit 未知时重铺、用户网页更新后保留）、包标识、安装戳与前端标记、Web 登录凭据语义、进程 pid 复用保护与看门狗清理。不联网，几十秒跑完；CI 在每次 push / PR 跑一遍。
+覆盖安装/升级的关键判断：源码三分支（首次铺、同版本跳过、包内 commit 未知时重铺、用户网页更新后保留）、包标识、安装戳与前端标记、Web 登录凭据语义、进程 pid 复用保护与看门狗清理、钩子在解包目录（payload）里执行。不联网，几十秒跑完；CI 在每次 push / PR 跑一遍。
 
 ## 从源码构建
 
