@@ -283,6 +283,10 @@ PY
 
 chmod +x "$PKG"/cmd/* "$PKG"/app/scripts/*.sh
 
+# 打包前清掉字节码，别把 __pycache__ / .pyc 带进包
+find "$PKG/app" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
+find "$PKG/app" -name "*.pyc" -delete 2>/dev/null || true
+
 # 钩子在 payload 目录里跑（那里没有 scripts/）：复制一份 lib.sh 给它们用
 cp -f "$PKG/app/scripts/lib.sh" "$PKG/cmd/lib.sh"
 [ -s "$PKG/cmd/lib.sh" ] || { echo "ERROR: cmd/lib.sh 缺失，钩子会加载失败" >&2; exit 1; }
