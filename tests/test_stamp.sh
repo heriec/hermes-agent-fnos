@@ -11,8 +11,8 @@ echo "== 造两个提交：包内是 A，已装源码 HEAD 是 B =="
 G="$SB/git"
 mkdir -p "$G" && cd "$G" || exit 1
 git init -q && git config user.email t@t.t && git config user.name t
-mkdir -p hermes_cli/web_dist ui-tui/dist
-touch pyproject.toml; echo x > hermes_cli/web_dist/index.html; echo x > ui-tui/dist/entry.js
+mkdir -p apps/desktop/dist-webapp ui-tui/dist
+touch pyproject.toml; echo x > apps/desktop/dist-webapp/index.html; echo x > ui-tui/dist/entry.js
 git add -A && git commit -qm A && A=$(git rev-parse HEAD)
 echo v2 > f.txt && git add -A && git commit -qm B && B=$(git rev-parse HEAD)
 cd - >/dev/null || exit 1

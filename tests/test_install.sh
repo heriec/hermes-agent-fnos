@@ -33,9 +33,9 @@ assert_eq "包标识跟着变" "$(cat "$SB/home/.package-version")" "0.0.1-deadb
 
 echo "== 用户网页更新过（包内 commit 是 HEAD 的祖先）：保留源码 =="
 G="$SB/upstream"
-mkdir -p "$G/hermes_cli/web_dist" "$G/ui-tui/dist"
+mkdir -p "$G/apps/desktop/dist-webapp" "$G/ui-tui/dist"
 touch "$G/pyproject.toml"
-echo x > "$G/hermes_cli/web_dist/index.html"
+echo x > "$G/apps/desktop/dist-webapp/index.html"
 echo x > "$G/ui-tui/dist/entry.js"
 A=$(git_init_commit "$G" A)
 echo v2 > "$G/f.txt"

@@ -39,11 +39,11 @@ git_init_commit() {  # git_init_commit <目录> <提交信息> → 输出 HEAD
 seed_app() {
     local sb=$1 commit=${2:-0000000000000000000000000000000000000000}
     mkdir -p "$sb/app/scripts" "$sb/app/config/bootstrap" "$sb/home" "$sb/var" "$sb/etc"
-    mkdir -p "$sb/app/src/hermes_cli/web_dist" "$sb/app/src/ui-tui/dist"
+    mkdir -p "$sb/app/src/apps/desktop/dist-webapp" "$sb/app/src/ui-tui/dist"
     cp "$REPO/app/scripts/setup-core.sh" "$REPO/app/scripts/lib.sh" "$sb/app/scripts/"
     printf 'HERMES_VERSION=2026.9.24\n' > "$sb/app/config/bootstrap/hermes-version.env"
     touch "$sb/app/src/pyproject.toml"
-    echo x > "$sb/app/src/hermes_cli/web_dist/index.html"
+    echo x > "$sb/app/src/apps/desktop/dist-webapp/index.html"
     echo x > "$sb/app/src/ui-tui/dist/entry.js"
     [ "$commit" = "git" ] && commit=$(git_init_commit "$sb/app/src" pkg)
     SEED_COMMIT=$commit
