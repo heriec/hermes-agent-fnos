@@ -92,6 +92,8 @@ cp -r "$ROOT/app/ui" "$ROOT/app/scripts" "$ROOT/app/config" "$PKG/app/"
 
 # 内置 Python 3.14（Hermes 0.21+ 依赖全部以 >=3.14 为条件，系统 3.11 会装出空依赖）
 PYSRC=${HERMES_PYTHON_DIR:-$ROOT/.cache/python314}
+# 打包脚本里的内置 Python 调用统一走这个变量（CI 是系统 python3，本机可指 PM 那份）
+PYTHON=${PYTHON:-python3}
 if [ -x "$PYSRC/bin/python3" ]; then
     echo ">>> bundling python: $PYSRC"
     # -L 解引用：$PYSRC 可能本身是个软链（uv 的 managed python），
@@ -156,6 +158,8 @@ fi
 # 占位符被改掉说明模板被手工改过，直接停，避免打出带脏值的包。
 grep -q '^checksum[[:space:]]*= *CHECKSUM_PLACEHOLDER' "$PKG/manifest" || {
     echo "ERROR: manifest 的 checksum 不是占位符（仓库模板被改过？）" >&2; exit 1; }
+grep -q '^changelog[[:space:]]*= *CHANGELOG_PLACEHOLDER' "$PKG/manifest" || {
+    echo "ERROR: manifest 的 changelog 不是占位符（仓库模板被改过？）" >&2; exit 1; }
 sed -i -E "s/^appname[[:space:]]*=.*/appname               = $APPNAME/; s/^version[[:space:]]*=.*/version               = $VERSION/; s/^service_port[[:space:]]*=.*/service_port          = $PORT/; s/^desktop_applaunchname[[:space:]]*=.*/desktop_applaunchname = $APPNAME.Application/" "$PKG/manifest"
 sed -i -E "s/\"port\": *\"[0-9]+\"/\"port\": \"$PORT\"/" "$PKG/app/ui/config"
 echo "$PORT" > "$PKG/app/config/web_port"
@@ -179,11 +183,11 @@ if [ -z "$COMMIT" ] && [ -d "$SRC/.git" ]; then
     [ -n "$COMMIT_DATE" ] || COMMIT_DATE=$(git -C "$SRC" log -1 --format=%ct 2>/dev/null || true)
 fi
 if [ -z "$COMMIT" ] && [ -f "$SRC/install-stamp.json" ]; then
-    COMMIT=$(python3 -c 'import json,sys
+    COMMIT=$("$PYTHON" -c 'import json,sys
 d=json.load(open(sys.argv[1]))
 c=(d.get("commit") or "").strip()
 print("" if not c or set(c)<={"0"} else c)' "$SRC/install-stamp.json" 2>/dev/null || true)
-    [ -n "$COMMIT_DATE" ] || COMMIT_DATE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("commitDate") or "")' "$SRC/install-stamp.json" 2>/dev/null || true)
+    [ -n "$COMMIT_DATE" ] || COMMIT_DATE=$("$PYTHON" -c 'import json,sys;print(json.load(open(sys.argv[1])).get("commitDate") or "")' "$SRC/install-stamp.json" 2>/dev/null || true)
 fi
 mkdir -p "$PKG/app/config/bootstrap"
 printf 'HERMES_VERSION=%s\n' "$KERNEL_VERSION" > "$PKG/app/config/bootstrap/hermes-version.env"
@@ -194,6 +198,19 @@ printf 'HERMES_VERSION=%s\n' "$KERNEL_VERSION" > "$PKG/app/config/bootstrap/herm
 } > "$PKG/app/config/bootstrap/package-version.env"
 echo ">>> kernel=$KERNEL_VERSION package=$VERSION appname=$APPNAME port=$PORT"
 
+# 应用中心里显示的更新说明：每次打包按实际内容生成，不再是一句写死的文案
+CHLOG="内核 ${KERNEL_VERSION} · 包 ${VERSION} · ${COMMIT:0:8} · $(date -u +%Y-%m-%d)"
+"$PYTHON" - "$PKG/manifest" "$CHLOG" <<'PY'
+import pathlib, re, sys
+path, text = pathlib.Path(sys.argv[1]), sys.argv[2]
+s = path.read_text(encoding="utf-8")
+s2 = re.sub(r"^changelog\s*=.*$", lambda _m: f"changelog             = {text}", s, count=1, flags=re.M)
+if s2 == s:
+    raise SystemExit("build.sh: manifest 里没有 changelog 行")
+path.write_text(s2, encoding="utf-8")
+print(">>> changelog:", text)
+PY
+
 # ---------------------------------------------------------------- 安装戳（版本溯源）
 # Hermes 的 get_version_info() 取 install-stamp.json → .git → unknown；pyproject 里是 0.0.0，
 # 不写戳 Web 界面会显示 unknown。
@@ -202,7 +219,7 @@ if [ -f "$SRC/scripts/write_install_stamp.py" ]; then
     STAMP_ARGS=(--base-version "$KERNEL_VERSION" --distance 0 --update-mechanism app-installer --source fpk)
     [ -n "$COMMIT" ] && STAMP_ARGS+=(--commit "$COMMIT")
     [ -n "$COMMIT_DATE" ] && STAMP_ARGS+=(--commit-date "$COMMIT_DATE")
-    if ( cd "$SRC" && python3 scripts/write_install_stamp.py \
+    if ( cd "$SRC" && "$PYTHON" scripts/write_install_stamp.py \
             -o "$PKG/app/src/install-stamp.json" "${STAMP_ARGS[@]}" ) >>"$WORK/build.log" 2>&1; then
         echo ">>> install-stamp: $(sed -n 's/.*"commit": "\(.\{8\}\).*/\1/p' "$PKG/app/src/install-stamp.json") @ $KERNEL_VERSION"
     else
@@ -214,7 +231,7 @@ fi
 
 # 兜底校验：戳里的 commit 必须非全零，否则 Hermes 当占位符 → Web 显示 unknown。
 # 这里直接按 $COMMIT 重写关键字段，不依赖上游脚本的入参行为。
-python3 - "$PKG/app/src/install-stamp.json" "$COMMIT" "$COMMIT_DATE" "$KERNEL_VERSION" <<'PY'
+"$PYTHON" - "$PKG/app/src/install-stamp.json" "$COMMIT" "$COMMIT_DATE" "$KERNEL_VERSION" <<'PY'
 import json, sys, pathlib
 path, commit, cdate, ver = sys.argv[1:5]
 p = pathlib.Path(path)
@@ -240,7 +257,7 @@ print(">>> stamp ok: commit=%s baseVersion=%s" % (commit[:12], ver))
 PY
 
 # ---------------------------------------------------------------- 图标约束
-python3 - "$PKG" <<'PY'
+"$PYTHON" - "$PKG" <<'PY'
 import struct, sys, os
 root = sys.argv[1]
 for name, size in (("ICON.PNG", 64), ("ICON_256.PNG", 256)):

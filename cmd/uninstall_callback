@@ -1,5 +1,6 @@
 #!/bin/bash
-# 只清理运行态文件；data/（配置、记忆、会话）留在 @apphome。
+# 卸载后：删程序、留数据。
+# 程序（src / python / bin）占约 1G，重装时能重新铺；data/（配置、会话、记忆、PM 依赖）保留。
 D=$(cd "$(dirname "$0")" && pwd)
 LIB="$D/../scripts/lib.sh"
 [ -f "$LIB" ] || LIB="${TRIM_APPDEST:-$D/../target}/scripts/lib.sh"
@@ -7,5 +8,12 @@ LIB="$D/../scripts/lib.sh"
 LOG_TAG=uninstall_callback
 
 rm -f "$VAR_DIR"/*.pid 2>/dev/null || true
-log "uninstall_callback done (user data kept at $DATA_DIR)"
+
+freed=0
+for p in "$SRC_DIR" "$HOME_DIR/python" "$HOME_DIR/bin" "$HOME_DIR/.package-version"; do
+    [ -e "$p" ] || continue
+    sz=$(du -sm "$p" 2>/dev/null | awk '{print $1}')
+    rm -rf "$p" 2>/dev/null && freed=$((freed + ${sz:-0}))
+done
+log "uninstall_callback done: 清掉程序约 ${freed}M，用户数据保留在 $DATA_DIR"
 exit 0

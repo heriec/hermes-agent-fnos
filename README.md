@@ -46,11 +46,13 @@ $PKGVAR  = /vol1/@appdata/hermes-agent
 | `$PKGHOME/bin/hermes` | 启动入口 |
 | `$PKGVAR/` | 日志与 pid：`info.log`、`gateway.log`、`watchdog.log` |
 
-卸载或重装不会删除 `$PKGHOME/data/`，配置、会话与记忆都保留。
+卸载或重装不会删除 `$PKGHOME/data/`，配置、会话与记忆都保留。卸载会清掉程序部分（`src/`、`python/`、`bin/`，约 1 GB），重新安装时再铺源码、重新拉依赖。
+
+应用中心的入口只有管理员可见（`app/ui/config` 的 `allUsers: false`），普通 NAS 账号看不到图标；网页仍可用 `http://<NAS 地址>:9219` 直接访问。
 
 ## 依赖管理
 
-依赖由 Hermes 自带的 `hermes pm` 统一管理，安装时执行一次：
+依赖由 Hermes 自带的 `hermes pm` 统一管理，每次安装/升级各执行一次：
 
 ```bash
 hermes pm install --without agent-browser --without cua-driver

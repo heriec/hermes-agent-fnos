@@ -2,12 +2,13 @@
 # 安装 / 升级共用的内核安装流程。用法: setup-core.sh install|upgrade
 #
 # 落盘布局（PKGHOME）：
-#   python/   包内 CPython（只当解释器，依赖由 PM 提供）
-#   src/      内核源码，带 .git；网页「更新 Hermes」在这里 fetch + reset
-#   bin/hermes  入口脚本（PYTHONPATH -> src，解释器 -> python/bin/python3）
-#   data/     用户数据，安装流程从不写这里（只补 .env 里的 Web 登录凭据）
+#   python/     包内 CPython（只当点火解释器，依赖由 PM 提供）
+#   src/        内核源码（带 .git）；网页「更新 Hermes」在这里 fetch + reset
+#   bin/hermes  入口脚本（PYTHONPATH -> src，解释器 -> PM 那份 python）
+#   data/       用户数据；安装流程只补三样：.env 的 Web 登录凭据、config.yaml 的 webapp 段、
+#               .dist_commit 标记，其余不碰
 #
-# 依赖由 Hermes 自带的 PM 管理（data/.hermes、data/installs），本脚本只触发一次 pm install。
+# 依赖由 Hermes 自带的 PM 管理（data/installs、data/tools），本脚本触发一次 pm install。
 
 set -e
 MODE=${1:-install}
