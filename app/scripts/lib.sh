@@ -38,7 +38,7 @@ GIT_BIN_PREFIX=""
 [ -x /var/apps/git/target/bin/git ] && GIT_BIN_PREFIX="/var/apps/git/target/bin:"
 
 # 端口：以用户配置为准（config.yaml 的 webapp.port），读不到再回退打包写入的 config/web_port
-# 两个来源必须同源，否则用户在配置里改了端口，watchdog/status 会一直报“9219 不应答”。
+# 两个来源必须同源，否则用户在配置里改了端口，cmd/main status 会一直报“9219 不应答”。
 webapp_cfg_value() {   # webapp_cfg_value <enabled|host|port>
     local cfg="$HOME_DIR/data/config.yaml" key=$1
     [ -r "$cfg" ] || return 0
@@ -82,7 +82,10 @@ configure_bundled_tui() {
 }
 
 GATEWAY_PID="$VAR_DIR/gateway.pid"
-WATCHDOG_PID="$VAR_DIR/watchdog.pid"
+# 日志超过这个大小，cmd/main start 时切一份（.1），只保留一代
+LOG_MAX_BYTES=${LOG_MAX_BYTES:-20000000}
+# 前端重建失败后多少秒内不再重试
+REBUILD_RETRY=${HERMES_REBUILD_RETRY:-600}
 
 mkdir -p "$VAR_DIR" 2>/dev/null || true
 
@@ -147,8 +150,7 @@ kill_own_processes() {
     # 路径变量缺失时绝不能拼出 "/src"、"/tools/python" 这种超宽模式
     [ -n "${HOME_DIR:-}" ] && [ -n "${DATA_DIR:-}" ] && [ -n "${APP_DIR:-}" ] \
         || { log "WARNING: 路径变量未定义，跳过进程清理"; return 0; }
-    for pat in "$DATA_DIR/tools/python" "$HOME_DIR/src" "$HOME_DIR/bin/hermes" \
-               "$APP_DIR/scripts/watchdog.sh"; do
+    for pat in "$DATA_DIR/tools/python" "$HOME_DIR/src" "$HOME_DIR/bin/hermes"; do
         case "$pat" in
             /?*) patterns+=("$pat") ;;
         esac
@@ -163,9 +165,8 @@ kill_own_processes() {
     done
 }
 
-# 停掉整套服务（看门狗先停，否则它会把 gateway 拉回来）
+# 停掉整套服务
 stop_all() {
-    stop_pid_file "$WATCHDOG_PID"
     stop_pid_file "$GATEWAY_PID"
     kill_own_processes
 }

@@ -47,7 +47,7 @@ $PKGVAR  = /vol1/@appdata/hermes-agent
 | `$PKGHOME/data/installs/` | PM 管理的依赖环境（带租约，正在用的不会被回收） |
 | `$PKGHOME/data/logs/` | 网页动作日志：`hermes-update.log`、`gateway-restart.log` 等 |
 | `$PKGHOME/bin/hermes` | 启动入口 |
-| `$PKGVAR/` | 日志与 pid：`info.log`、`gateway.log`、`watchdog.log` |
+| `$PKGVAR/` | 日志与 pid：`info.log`、`gateway.log`、`rebuild-dist.log` |
 
 卸载或重装不会删除 `$PKGHOME/data/`，配置、会话与记忆都保留。卸载会清掉程序部分（`src/`、`python/`、`bin/`，约 1 GB），重装时重新铺源码；`data/installs`、`data/tools` 属于数据目录，会保留复用，不必重新下载依赖。
 
@@ -137,7 +137,7 @@ CI 在 GitHub Actions 里完成（`.github/workflows/build-fpk.yml`），打 `v*
 ```
 manifest              应用元数据（安装时由 build.sh 写入版本、端口、checksum）
 cmd/                  fnOS 生命周期入口：main 启停，install/upgrade/uninstall 回调
-app/scripts/          setup-core 安装流程、watchdog 保活、rebuild-dist 前端重建
+app/scripts/          setup-core 安装流程、rebuild-dist 前端重建
 app/ui/               桌面图标与入口配置
 wizard/install        安装向导（Web 登录账号密码）
 tests/                安装/升级判断与进程处理的回归测试（CI 跑）

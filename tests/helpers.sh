@@ -72,7 +72,7 @@ run_setup() {  # run_setup <沙箱> <install|upgrade> [额外环境变量...]
         "$@" bash "$sb/app/scripts/setup-core.sh" "$mode" 2>&1
 }
 
-# 造一个最小内核源码仓库（watchdog / rebuild-dist 的用例都用它）
+# 造一个最小内核源码仓库（cmd/main 与 rebuild-dist 的用例都用它）
 seed_kernel_src() {  # seed_kernel_src <目录> [提交信息]
     local dir=$1 msg=${2:-kernel}
     mkdir -p "$dir"

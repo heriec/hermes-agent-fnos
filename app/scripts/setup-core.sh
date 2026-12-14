@@ -339,15 +339,15 @@ if [ -x "${PY_BIN:-}" ]; then
 fi
 
 # 包内 dist 是按包内 commit 构建的；源码被网页更新过（HEAD 更新）时，
-# marker 要记包内 commit，watchdog 才会重建，否则会拿旧 dist 配新后端。
+# marker 记包内 commit，下次启动时 cmd/main 会先重建，否则会拿旧 dist 配新后端。
 # 现在网页界面是 Webapp 渲染器（dist-webapp），marker 以它为准。
 if [ -d "$SRC_DIR/.git" ] && [ -n "$PKG_COMMIT" ]; then
     if [ -f "$WEBAPP_DIST/index.html" ]; then
         echo "$PKG_COMMIT" > "$DIST_MARK"
         log "dist marker: $(cut -c1-10 "$DIST_MARK") (webapp bundle) | src HEAD: ${SRC_HEAD:0:10}"
     else
-        rm -f "$DIST_MARK"   # 渲染器不完整就别写 marker，交给 watchdog 重建
-        log "WARNING: dist-webapp 缺失，已清 marker，启动后会自动重建"
+        rm -f "$DIST_MARK"   # 渲染器不完整就别写 marker，下次启动先重建
+        log "WARNING: dist-webapp 缺失，已清 marker，下次启动会重建"
     fi
 fi
 

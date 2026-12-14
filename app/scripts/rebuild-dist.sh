@@ -1,6 +1,6 @@
 #!/bin/bash
-# 源码提交变了（hermes update 之后）→ 后台重建 Webapp 渲染器与 TUI。
-# 由 watchdog.sh 在 HEAD 与 $DIST_MARK 不一致时拉起；flock 保证只有一个在跑。
+# 重建 Webapp 渲染器与 TUI（源码被网页原地更新过、dist 落后时）。
+# 只由 cmd/main start 在启动前同步调用一次——是否需要重建由它判断，这里无条件重建。
 # 重建期间旧渲染器继续服务，成功后写回 marker。
 set -u
 . "$(dirname "$0")/lib.sh"
@@ -20,13 +20,8 @@ export PYTHONPATH="$SRC_DIR${PYTHONPATH:+:$PYTHONPATH}"
 have_src || { log "no src, skip rebuild"; exit 0; }
 
 HEAD=$(git -c "safe.directory=$SRC_DIR" -C "$SRC_DIR" rev-parse HEAD 2>/dev/null) || { log "no git HEAD, skip"; exit 0; }
-[ "$HEAD" = "$(cat "$DIST_MARK" 2>/dev/null)" ] && exit 0
 
-# 串行化：拿不到锁说明已有重建在跑
-exec 9>"$VAR_DIR/rebuild-dist.lock"
-flock -n 9 || { log "another rebuild running, skip"; exit 0; }
-
-log "source moved to ${HEAD:0:10}, rebuilding dist"
+log "source at ${HEAD:0:10}, rebuilding dist"
 if "$PY_BIN" - "$SRC_DIR" <<'PY' >> "$VAR_DIR/rebuild-dist.log" 2>&1
 import sys
 from pathlib import Path
@@ -58,7 +53,7 @@ then
     rm -f "$VAR_DIR/.rebuild_last_fail"
     log "dist rebuilt for ${HEAD:0:10}"
 else
-    # 记下失败时间，watchdog 据此退避（否则每 30 秒重跑一次完整构建）
+    # 记下失败时间，下次启动的重建据此退避（否则每次启动都跑一遍完整构建）
     date +%s > "$VAR_DIR/.rebuild_last_fail" 2>/dev/null || true
-    log "dist rebuild failed, see $VAR_DIR/rebuild-dist.log（已退避 ${HERMES_REBUILD_RETRY:-600}s）"
+    log "dist rebuild failed, see $VAR_DIR/rebuild-dist.log（${REBUILD_RETRY}s 内不再试）"
 fi
