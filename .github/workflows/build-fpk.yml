@@ -73,9 +73,7 @@ jobs:
           # 只要 main：hermes update 只 fetch origin/main，其它分支的 commit/tree 没必要进包
           git clone --depth 1 --single-branch --branch main --filter=blob:none --no-checkout \
                     https://github.com/NousResearch/hermes-agent.git "$RUNNER_TEMP/up"
-          # 先写 sparse 规则再 checkout：tests/apps/website 的 blob 不下载
-          git -C "$RUNNER_TEMP/up" sparse-checkout init --no-cone
-          printf '/*\n!/tests/\n!/website/\n' > "$RUNNER_TEMP/up/.git/info/sparse-checkout"
+          # 不要 sparse-checkout：skip-worktree 会让网页更新回滚失败
           git -C "$RUNNER_TEMP/up" fetch --depth 1 origin "$COMMIT"
           git -C "$RUNNER_TEMP/up" checkout -B main FETCH_HEAD
           git -C "$RUNNER_TEMP/up" config core.fileMode false
@@ -116,6 +114,7 @@ jobs:
           echo "webapp_dist=$(ls apps/desktop/dist-webapp/index.html 2>/dev/null || echo MISSING)"
           echo "tui_dist=$(ls ui-tui/dist/entry.js 2>/dev/null || echo MISSING)"
           [ -d .git ] || { echo "FAIL: 包内无 .git"; exit 1; }
+          [ -d tests ] || { echo "FAIL: 包内缺 tests/（不要用 sparse-checkout）"; exit 1; }
           echo "accel=$(git config --get url.https://gh-proxy.com/https://github.com/.insteadof || echo NONE)"
           git config --get url.https://gh-proxy.com/https://github.com/.insteadof >/dev/null \
             || { echo "FAIL: 包内缺国内加速前缀"; exit 1; }

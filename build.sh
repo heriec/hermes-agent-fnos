@@ -69,7 +69,7 @@ if [ -n "$TAG" ]; then
     done
     [ "$ok" = 1 ] || { echo "clone failed (tag=$TAG)"; exit 1; }
 elif [ "${IN_PLACE:-0}" != "1" ]; then
-    # 打包会对源码做 sparse-checkout、删 tests/website、git checkout -- .
+    # 打包会改源码副本的 git 状态（core.fileMode、checkout -- .），
     # 默认先复制一份再动手，绝不改你给的目录（--in-place 可关闭，用于一次性构建机）。
     echo ">>> copy source to work dir: $SRC -> $WORK/src"
     mkdir -p "$WORK"
@@ -120,21 +120,15 @@ else
 fi
 mkdir -p "$PKG/app/src"
 
-# 源码带 .git 时用 sparse 把 tests/website 从工作区拿掉，让索引与工作区一致，
-# 包里 .git 的 status 才是干净的（网页更新不会因脏树拒绝）。
-if [ -d "$SRC/.git" ] && { [ -d "$SRC/tests" ] || [ -d "$SRC/website" ]; }; then
+# 不用 sparse-checkout 排 tests/website：skip-worktree 会让网页更新回滚时
+# git restore 报 pathspec 不匹配，源码树留在半截。包内 git 状态必须干净。
+if [ -d "$SRC/.git" ]; then
     ( set +e
       git -C "$SRC" config core.fileMode false
+      # 旧源码树可能带过 sparse，先补全工作区
+      [ "$(git -C "$SRC" config --bool core.sparseCheckout)" = "true" ] && \
+          git -C "$SRC" sparse-checkout disable
       git -C "$SRC" checkout -- . 2>/dev/null
-      echo ">>> preparing sparse checkout (exclude tests/apps/website)"
-      git -C "$SRC" sparse-checkout init --no-cone
-      printf '/*\n!/tests/\n!/website/\n' > "$SRC/.git/info/sparse-checkout"
-      git -C "$SRC" read-tree -mu HEAD 2>&1 | grep -v "not uptodate" | head -3
-      git -C "$SRC" sparse-checkout reapply 2>&1 | grep -v "not uptodate" | head -3
-      git -C "$SRC" checkout -- . 2>/dev/null
-      # apps/ 必须保留：npm workspaces 要扫 apps/* 才能链好 @hermes/shared，
-      # 排掉它用户机器上任何一次 dist 重建都会挂在 Cannot find module '@hermes/shared'。
-      rm -rf "$SRC/tests" "$SRC/website" 2>/dev/null
       echo ">>> source: files=$(git -C "$SRC" ls-files | wc -l) dirty=$(git -C "$SRC" status --porcelain | wc -l)"
       set -e
     )
