@@ -7,6 +7,11 @@
 
 本仓库只做 fnOS 的安装壳：启停、数据落盘、网页更新、依赖托管。Agent 本体全部来自上游，不做修改。
 
+> [!IMPORTANT]
+> **网页更新完成后网关会被停掉，需要到 fnOS 应用中心手动点一次「启动」。**
+> 上游 `hermes update` 收尾会把旧网关进程停掉、等系统服务管理器把它拉起；本包由 fnOS 应用中心启动（不是 systemd 服务），没有东西负责再拉起。更新本身是成功的（`$PKGHOME/data/logs/hermes-update.log` 里会有 `Update complete!`），网页上弹的「更新失败 / 后端更新失败」是因为前端等到超时没等到网关回来。
+> 手动启动：应用中心 → Hermes Agent → 启动；或命令行 `appcenter-cli start hermes-agent`。更新后的代码要等这次启动才生效。
+
 ## 安装
 
 1. 拿包：打 `v*` tag 时 CI 会构建并挂到 [Releases](https://github.com/heriec/hermes-agent-fnos/releases)；也可以本地 `./build.sh` 自己打。国内下载可用加速前缀：
@@ -23,12 +28,12 @@ https://gh-proxy.com/https://github.com/heriec/hermes-agent-fnos/releases/downlo
 
 ## 更新
 
-Web 界面 → 设置 → 检查更新 → 更新 Hermes。流程是 `git fetch` 切到上游 stable → PM 同步依赖 → 重启服务 → 后台重建前端资源，不需要重装应用包。
+Web 界面 → 设置 → 检查更新 → 更新 Hermes。流程是 `git fetch` 切到上游 stable → PM 同步依赖 → 停掉旧网关 → 后台重建前端资源，不需要重装应用包。**更新完要去应用中心点一次启动**（见文首提示）。
 
 「检查更新」比较的是 stable 通道（最新 release）：main 上的未发版提交不会提示有更新。
 
 - 国内网络：包内 git 已配 `gh-proxy.com` 加速前缀，拉取上游不需要代理。不想要可删掉 `$PKGHOME/src/.git/config` 里对应的 `insteadOf`。
-- gateway 在更新后 30 秒内由看门狗拉起，Web 界面自动恢复。
+- gh-proxy 偶发限流（403/429）会导致更新报错，此时上游会回滚到原版本、源码树不受损，过几分钟再点一次即可。
 - 网页更新过的源码不会被打包内旧版本覆盖；反过来，装更新的包时会以包内源码为准。
 
 ## 目录
@@ -85,18 +90,13 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 服务由 fnOS 应用中心管理，也可用 `appcenter-cli stop|start hermes-agent` 重启。
 
-看门狗有两个可调环境变量（写进 `.env` 或服务环境即可）：
-
-| 变量 | 默认 | 作用 |
-|---|---|---|
-| `HERMES_WATCHDOG_LOG_MAX` | `20000000` | 单个日志超过这个字节数就切成 `.1`（20MB） |
-| `HERMES_REBUILD_RETRY` | `600` | 前端重建失败后，多少秒内不再重试 |
+前端重建失败后的退避时间（写进 `.env` 或服务环境即可）：`HERMES_REBUILD_RETRY`，默认 `600` 秒（`cmd/main start` 重建 dist 失败后这段时间内不再重试）。
 
 ## 故障排查
 
 **Web 界面打不开**：看 `$PKGVAR/gateway.log`（搜 `Webapp`）和 `$PKGVAR/info.log`，确认 9219 在监听；界面由网关自带 Webapp 提供，渲染器在 `$PKGHOME/src/apps/desktop/dist-webapp`。
 
-**改了网页端口**：允许改（`webapp.port`），网关和看门狗都会跟着新端口走；但应用中心图标的入口是打包时写死的 9219，改了之后请用 `http://<NAS 地址>:<新端口>` 直接访问。
+**改了网页端口**：允许改（`webapp.port`），网关会跟着新端口走；但应用中心图标的入口是打包时写死的 9219，改了之后请用 `http://<NAS 地址>:<新端口>` 直接访问。
 
 **网页是登录页但没有密码**：Web 登录是 fail-closed——`.env` 里没有 `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH` 时网关不会把网页敞开，而是压根不监听 9219。重装应用（向导里重设密码）或在 `$PKGVAR/info.log` 里找安装期生成的随机密码。
 
@@ -104,7 +104,7 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 **日志出现 `install state is not writable by this user`**：有人用 root 跑过 `hermes pm`，属主被改。重装应用即可（安装流程会重新 chown）。
 
-**网页更新失败**：确认 `$PKGHOME/src/.git` 存在且工作树干净（`git -C $PKGHOME/src status --porcelain`），再看 `$PKGHOME/data/logs/hermes-update.log`。
+**网页更新失败**：确认 `$PKGHOME/src/.git` 存在且工作树干净（`git -C $PKGHOME/src status --porcelain`），再看 `$PKGHOME/data/logs/hermes-update.log`。日志里已有 `Update complete!` 但网页弹「后端更新失败」，说明更新成功了只是网关没回来——去应用中心手动启动即可。
 
 **网页显示无法连接更新服务器**：先看 `$PKGHOME/src/install-stamp.json` 的 `updateMechanism` 是不是 `self`。写成 `app-installer` 时上游会认为"由安装器托管、禁止自更新"，界面只报连接失败，不是网络问题。
 
@@ -116,7 +116,7 @@ $H/bin/hermes pm doctor        # 依赖体检
 bash tests/run.sh
 ```
 
-覆盖安装/升级的关键判断：源码三分支（首次铺、同版本跳过、包内 commit 未知时重铺、用户网页更新后保留）、包标识、安装戳与前端标记、Web 登录凭据语义、进程 pid 复用保护与看门狗清理、钩子在解包目录（payload）里执行。不联网，几十秒跑完；CI 在每次 push / PR 跑一遍。
+覆盖安装/升级的关键判断：源码三分支（首次铺、同版本跳过、包内 commit 未知时重铺、用户网页更新后保留）、包标识、安装戳与前端标记、Web 登录凭据语义、进程 pid 复用保护、钩子在解包目录（payload）里执行。不联网，几十秒跑完；CI 在每次 push / PR 跑一遍。
 
 ## 从源码构建
 
