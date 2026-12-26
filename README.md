@@ -8,9 +8,7 @@
 本仓库只做 fnOS 的安装壳：启停、数据落盘、网页更新、依赖托管。Agent 本体全部来自上游，不做修改。
 
 > [!IMPORTANT]
-> **网页更新完成后网关会被停掉，需要到 fnOS 应用中心手动点一次「启动」。**
-> 上游 `hermes update` 收尾会把旧网关进程停掉、等系统服务管理器把它拉起；本包由 fnOS 应用中心启动（不是 systemd 服务），没有东西负责再拉起。更新本身是成功的（`$PKGHOME/data/logs/hermes-update.log` 里会有 `Update complete!`），网页上弹的「更新失败 / 后端更新失败」是因为前端等到超时没等到网关回来。
-> 手动启动：应用中心 → Hermes Agent → 启动；或命令行 `appcenter-cli start hermes-agent`。更新后的代码要等这次启动才生效。
+> **网页更新完成后，需到 fnOS 应用中心手动点一次「启动」**（更新本身已完成，旧网关是被更新流程停掉的，本包没有守护进程拉起它）。
 
 ## 安装
 
@@ -28,12 +26,12 @@ https://gh-proxy.com/https://github.com/heriec/hermes-agent-fnos/releases/downlo
 
 ## 更新
 
-Web 界面 → 设置 → 检查更新 → 更新 Hermes。流程是 `git fetch` 切到上游 stable → PM 同步依赖 → 停掉旧网关 → 后台重建前端资源，不需要重装应用包。**更新完要去应用中心点一次启动**（见文首提示）。
+Web 界面 → 设置 → 检查更新 → 更新 Hermes。流程是 `git fetch` 切到上游 stable → PM 同步依赖 → 停掉旧网关 → 重建前端，不需要重装应用包。
 
 「检查更新」比较的是 stable 通道（最新 release）：main 上的未发版提交不会提示有更新。
 
 - 国内网络：包内 git 已配 `gh-proxy.com` 加速前缀，拉取上游不需要代理。不想要可删掉 `$PKGHOME/src/.git/config` 里对应的 `insteadOf`。
-- gh-proxy 偶发限流（403/429）会导致更新报错，此时上游会回滚到原版本、源码树不受损，过几分钟再点一次即可。
+- gh-proxy 偶发限流（403/429）时更新会报错并回滚，稍后重试即可。
 - 网页更新过的源码不会被打包内旧版本覆盖；反过来，装更新的包时会以包内源码为准。
 
 ## 目录
@@ -90,7 +88,7 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 服务由 fnOS 应用中心管理，也可用 `appcenter-cli stop|start hermes-agent` 重启。
 
-前端重建失败后的退避时间（写进 `.env` 或服务环境即可）：`HERMES_REBUILD_RETRY`，默认 `600` 秒（`cmd/main start` 重建 dist 失败后这段时间内不再重试）。
+`HERMES_REBUILD_RETRY`（默认 600 秒）：前端重建失败后的退避时间，写进 `.env` 或服务环境即可。
 
 ## 故障排查
 
@@ -104,7 +102,7 @@ $H/bin/hermes pm doctor        # 依赖体检
 
 **日志出现 `install state is not writable by this user`**：有人用 root 跑过 `hermes pm`，属主被改。重装应用即可（安装流程会重新 chown）。
 
-**网页更新失败**：确认 `$PKGHOME/src/.git` 存在且工作树干净（`git -C $PKGHOME/src status --porcelain`），再看 `$PKGHOME/data/logs/hermes-update.log`。日志里已有 `Update complete!` 但网页弹「后端更新失败」，说明更新成功了只是网关没回来——去应用中心手动启动即可。
+**网页更新失败**：确认 `$PKGHOME/src/.git` 存在且工作树干净（`git -C $PKGHOME/src status --porcelain`），再看 `$PKGHOME/data/logs/hermes-update.log`。日志已有 `Update complete!` 却弹「后端更新失败」＝更新成功、网关没回来，去应用中心启动即可。
 
 **网页显示无法连接更新服务器**：先看 `$PKGHOME/src/install-stamp.json` 的 `updateMechanism` 是不是 `self`。写成 `app-installer` 时上游会认为"由安装器托管、禁止自更新"，界面只报连接失败，不是网络问题。
 
