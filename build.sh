@@ -82,9 +82,13 @@ fi
 if [ "$DO_WEB" = 1 ]; then
     export PATH="$NODE_BIN:$PATH"
     command -v node >/dev/null || { echo "node not found ($NODE_BIN)"; exit 1; }
-    node -v
+    command -v pnpm >/dev/null || { echo "pnpm not found on PATH"; exit 1; }
+    node -v; pnpm -v
+    # 上游 1.x 起是 pnpm 工作区，用上游自己的构建脚本（见 Dockerfile）
+    echo ">>> node deps (pnpm)"
+    ( cd "$SRC" && node scripts/build/node-deps.mjs --source "$SRC" --workspace ui-tui --workspace web )
     echo ">>> build ui-tui"
-    ( cd "$SRC/ui-tui" && npm ci --no-audit --no-fund && npm run build )
+    ( cd "$SRC" && node scripts/build/tui.mjs )
     [ -f "$SRC/ui-tui/dist/entry.js" ] || { echo "ui-tui dist missing"; exit 1; }
     echo ">>> build webapp"
     ( cd "$SRC" && node apps/desktop/scripts/build-webapp.mjs )
